@@ -4,6 +4,14 @@
         --keywords "gil,threads" [--source URL] [--file a.png --kind photo ...]
     python yaad_push.py --ping
     python yaad_push.py --pending
+    python yaad_push.py --decks                 # decks the phone has shared
+    python yaad_push.py --deck "Agentic AI"     # what that deck already holds (Markdown)
+
+--key gives a note a stable id (e.g. agentic-ai/q01): pushing the same key again updates
+the note on the phone and keeps its review schedule. --position puts it in the deck's
+guided walkthrough (Seekho) in that order. --related lists keys of notes to link to.
+Before writing new notes for a deck, read it with --deck so nothing is repeated
+(the phone shares a deck from Library -> deck -> menu -> Share deck list).
 
 Body is HTML (<p>, <b>, <i>, <u>, <ul>/<ol><li>) or plain text (one <p> per line in the app).
 Kinds: photo, handwriting, audio, video, document (guessed from extension if omitted).
@@ -69,12 +77,33 @@ def main():
     ap.add_argument("--source", default="")
     ap.add_argument("--file", action="append", default=[])
     ap.add_argument("--kind", action="append", default=[])
+    ap.add_argument("--key", default="", help="stable note id, e.g. agentic-ai/q01")
+    ap.add_argument("--position", type=int, help="reading order in the deck walkthrough")
+    ap.add_argument("--related", default="", help="comma separated note keys")
+    ap.add_argument("--decks", action="store_true", help="list shared deck snapshots")
+    ap.add_argument("--deck", help="print a shared deck snapshot as Markdown")
     a = ap.parse_args()
 
     if a.ping:
         print(*req("GET", "/ping/")); return
     if a.pending:
         print(*req("GET", "/entries/?limit=50")); return
+    if a.decks or a.deck is not None:
+        status, text = req("GET", "/decks/")
+        if status != 200:
+            print(status, text); sys.exit(1)
+        decks = json.loads(text)["results"]
+        if a.decks:
+            for d in decks:
+                print(f'{d["deck"] or "(no deck)"}: {d["count"]} notes, updated {d["updated_at"]}')
+            return
+        match = [d for d in decks if d["deck"].lower() == a.deck.strip().lower()]
+        if not match:
+            sys.exit(f"No shared snapshot for deck {a.deck!r}. Share it from the phone first "
+                     "(Library -> deck -> menu -> Share deck list).")
+        status, text = req("GET", f'/decks/{match[0]["id"]}/')
+        print(json.loads(text)["markdown"] if status == 200 else f"{status} {text}")
+        return
 
     body = open(a.body_file, encoding="utf-8").read() if a.body_file else a.body
     if not (a.title or body or a.file):
@@ -83,6 +112,11 @@ def main():
     fields += [("keywords", k.strip()) for k in a.keywords.split(",") if k.strip()]
     kinds = a.kind + [guess_kind(f) for f in a.file[len(a.kind):]]
     fields += [("kinds", k) for k in kinds]
+    if a.key:
+        fields.append(("key", a.key.strip()))
+    if a.position is not None:
+        fields.append(("position", str(a.position)))
+    fields += [("related", k.strip()) for k in a.related.split(",") if k.strip()]
     data, ctype = multipart(fields, a.file)
     status, text = req("POST", "/entries/", data, ctype)
     print(status, text)

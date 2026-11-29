@@ -94,6 +94,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
 
 private val MARKDOWN_EXTENSIONS = setOf("md", "markdown", "mdown", "mkd")
 private val TEXT_EXTENSIONS = setOf("txt", "text", "log")
@@ -110,6 +113,7 @@ fun canViewInApp(file: File) = isPdf(file) || isMarkdown(file) || isPlainText(fi
 @Composable
 fun DocumentViewerDialog(file: File, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val saveToPhone = rememberSaveToPhone()
     val scope = rememberCoroutineScope()
     // Bumped after an edit so the text views read the file again.
@@ -177,6 +181,19 @@ fun DocumentViewerDialog(file: File, onDismiss: () -> Unit) {
                             Icon(Icons.Default.Draw, contentDescription = tr("Is page pe likho", "Annotate this page"))
                         }
                     } else {
+                        if (isMarkdown(file) || isPlainText(file)) {
+                            IconButton(onClick = {
+                                scope.launch {
+                                    val text = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() }
+                                    if (text != null) {
+                                        clipboard.setText(AnnotatedString(text))
+                                        Toast.makeText(context, tr("Poora text copy ho gaya", "Copied the whole text"), Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = tr("Text copy karo", "Copy text"))
+                            }
+                        }
                         IconButton(onClick = { editing = true }) {
                             Icon(Icons.Default.Edit, contentDescription = tr("Edit karo", "Edit"))
                         }

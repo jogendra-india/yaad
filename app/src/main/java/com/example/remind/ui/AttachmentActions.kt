@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInNew
@@ -44,7 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -60,6 +63,9 @@ fun mimeFor(file: File): String =
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
 
 fun isPdf(file: File) = file.extension.equals("pdf", ignoreCase = true)
+
+/** Plain-text documents whose content can be copied straight to the clipboard. */
+fun isCopyableText(file: File) = file.extension.lowercase() in setOf("txt", "md", "markdown")
 
 /** Opens an attachment in whichever installed app handles its type (PDF viewer, Word, Slides…). */
 fun openExternally(context: Context, file: File) {
@@ -184,6 +190,7 @@ fun openDocument(context: Context, file: File, showInApp: (File) -> Unit) {
 @Composable
 fun DocumentRow(file: File, onSave: (File) -> Unit) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var viewing by remember(file) { mutableStateOf(false) }
     if (viewing) DocumentViewerDialog(file) { viewing = false }
@@ -212,6 +219,21 @@ fun DocumentRow(file: File, onSave: (File) -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(formatSize(file.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (isCopyableText(file)) {
+                IconButton(onClick = {
+                    scope.launch {
+                        val text = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() }
+                        if (text == null) {
+                            Toast.makeText(context, tr("File padh nahi paaye", "Couldn't read the file"), Toast.LENGTH_SHORT).show()
+                        } else {
+                            clipboard.setText(AnnotatedString(text))
+                            Toast.makeText(context, tr("Poora text copy ho gaya", "Copied the whole text"), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = tr("Text copy karo", "Copy text"))
+                }
             }
             // An annotated PDF goes out with its annotations drawn in.
             IconButton(onClick = { scope.launch { openExternally(context, exportable(context, file)) } }) {

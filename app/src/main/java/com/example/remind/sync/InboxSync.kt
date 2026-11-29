@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import com.example.remind.RemindApp
 import com.example.remind.data.AttachmentType
 import com.example.remind.data.DraftAttachment
+import com.example.remind.data.SyncSave
+import com.example.remind.data.SyncedNote
 import com.example.remind.tr
 import com.example.remind.ui.RichNotes
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +36,8 @@ data class SyncConfig(val url: String, val key: String) {
 data class SyncResult(
     /** Notes created on this phone. */
     val added: Int,
+    /** Notes already here that a newer version (same key) replaced; schedules kept. */
+    val updated: Int,
     /** Entries that were already here (an earlier ack never reached the server). */
     val alreadyHad: Int,
     /** Entries that could not be saved; they stay on the server for the next sync. */
@@ -153,8 +157,9 @@ object InboxSync {
             val r = state.result
             buildString {
                 append(
-                    if (r.added == 0) tr("Koi naya note nahi", "No new notes")
-                    else tr("${r.added} naye note aaye", "${r.added} new notes")
+                    if (r.added == 0 && r.updated == 0) tr("Koi naya note nahi", "No new notes")
+                    else if (r.updated == 0) tr("${r.added} naye note aaye", "${r.added} new notes")
+                    else tr("${r.added} naye, ${r.updated} update hue", "${r.added} new, ${r.updated} updated")
                 )
                 if (r.failed > 0) append(tr(" Â· ${r.failed} nahi aa paaye, phir se sync karo", " Â· ${r.failed} failed, sync again"))
                 if (r.ackFailed) append(tr(" Â· server ko confirm nahi hua, agle sync me ho jayega", " Â· server not confirmed yet, the next sync will finish it"))
@@ -183,6 +188,9 @@ object InboxSync {
         val sourceUrl: String,
         val createdAt: Long,
         val attachments: List<RemoteAttachment>,
+        val key: String?,
+        val position: Int?,
+        val related: List<String>,
     )
 
     private suspend fun sync(app: RemindApp, config: SyncConfig): SyncResult {
@@ -191,6 +199,7 @@ object InboxSync {
         val existing = repo.existingRemoteIds(entries.map { it.id })
         val toAck = mutableListOf<String>()
         var added = 0
+        var updated = 0
         var alreadyHad = 0
         var failed = 0
 
@@ -206,18 +215,27 @@ object InboxSync {
                 val files = entry.attachments.map { attachment ->
                     downloadInto(app, config, attachment).also { saved += it.fileName }
                 }
-                val inserted = repo.insertSyncedNote(
-                    remoteId = entry.id,
-                    title = titleFor(entry),
-                    body = bodyFor(entry),
-                    subject = entry.subject,
-                    keywords = entry.keywords,
-                    createdAt = entry.createdAt,
-                    attachments = files,
+                val result = repo.saveSyncedNote(
+                    SyncedNote(
+                        remoteId = entry.id,
+                        title = titleFor(entry),
+                        body = bodyFor(entry),
+                        subject = entry.subject,
+                        keywords = entry.keywords,
+                        createdAt = entry.createdAt,
+                        noteKey = entry.key,
+                        position = entry.position,
+                        related = entry.related,
+                        attachments = files,
+                    )
                 )
-                if (inserted) added++ else {
-                    saved.forEach(repo.store::delete)
-                    alreadyHad++
+                when (result) {
+                    SyncSave.ADDED -> added++
+                    SyncSave.UPDATED -> updated++
+                    SyncSave.ALREADY_HAD -> {
+                        saved.forEach(repo.store::delete)
+                        alreadyHad++
+                    }
                 }
                 toAck += entry.id
             } catch (e: Exception) {
@@ -229,7 +247,7 @@ object InboxSync {
         state = SyncState.Running(entries.size, entries.size)
 
         val ackFailed = runCatching { toAck.chunked(ACK_CHUNK).forEach { ack(config, it) } }.isFailure
-        return SyncResult(added, alreadyHad, failed, ackFailed)
+        return SyncResult(added, updated, alreadyHad, failed, ackFailed)
     }
 
     private fun listAll(config: SyncConfig): List<RemoteEntry> {
@@ -248,6 +266,7 @@ object InboxSync {
     private fun parseEntry(o: JSONObject): RemoteEntry {
         val attachments = o.optJSONArray("attachments") ?: JSONArray()
         val keywords = o.optJSONArray("keywords") ?: JSONArray()
+        val related = o.optJSONArray("related") ?: JSONArray()
         return RemoteEntry(
             id = o.getString("id"),
             title = o.optString("title").trim(),
@@ -261,6 +280,10 @@ object InboxSync {
                 val a = attachments.getJSONObject(it)
                 RemoteAttachment(a.getString("id"), a.getString("kind"), a.optString("extension"), a.optString("name"))
             },
+            // Older servers send none of these three.
+            key = o.optString("key").trim().ifEmpty { null },
+            position = if (o.isNull("position")) null else o.optInt("position", -1).takeIf { it >= 0 },
+            related = (0 until related.length()).map { related.getString(it).trim() }.filter { it.isNotEmpty() },
         )
     }
 

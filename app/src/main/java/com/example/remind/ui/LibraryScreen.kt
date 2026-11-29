@@ -18,11 +18,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -36,6 +46,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import android.content.Intent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -49,6 +68,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.remind.RemindApp
+import com.example.remind.sync.DeckShare
+import kotlinx.coroutines.launch
 import com.example.remind.data.NoteWithAttachments
 import com.example.remind.data.Repository
 import com.example.remind.data.today
@@ -69,12 +90,21 @@ data class LibraryState(
     val loaded: Boolean = false,
     val notes: List<NoteWithAttachments> = emptyList(),
     val decks: List<String> = emptyList(),
+    /** Notes still waiting in each deck's walkthrough. */
+    val fresh: Map<String, Int> = emptyMap(),
     val filter: LibraryFilter = LibraryFilter.All,
     val query: String = "",
     val today: Long = 0,
 )
 
-class LibraryViewModel(val repo: Repository, state: SavedStateHandle) : ViewModel() {
+sealed interface ShareState {
+    data object Idle : ShareState
+    data object Sharing : ShareState
+    data class Done(val url: String, val count: Int) : ShareState
+    data class Failed(val message: String) : ShareState
+}
+
+class LibraryViewModel(val repo: Repository, private val app: RemindApp, state: SavedStateHandle) : ViewModel() {
     private val initial: LibraryFilter = run {
         val deck: String? = state["deck"]
         val starred: Boolean = state["starred"] ?: false
@@ -95,6 +125,25 @@ class LibraryViewModel(val repo: Repository, state: SavedStateHandle) : ViewMode
         query.value = value
     }
 
+    var share by mutableStateOf<ShareState>(ShareState.Idle)
+        private set
+
+    /** Posts this deck's note list to the server and gets a read-only link to hand to an LLM. */
+    fun shareDeck(deck: String) {
+        if (share == ShareState.Sharing) return
+        share = ShareState.Sharing
+        viewModelScope.launch {
+            share = DeckShare.share(app, deck).fold(
+                onSuccess = { ShareState.Done(it.url, it.count) },
+                onFailure = { ShareState.Failed(it.message ?: it.javaClass.simpleName) },
+            )
+        }
+    }
+
+    fun dismissShare() {
+        if (share != ShareState.Sharing) share = ShareState.Idle
+    }
+
     val state = combine(repo.observeAll(), repo.observeDecks(today()), filter, query) { all, decks, f, q ->
         val day = today()
         val terms = q.trim().lowercase()
@@ -103,7 +152,7 @@ class LibraryViewModel(val repo: Repository, state: SavedStateHandle) : ViewMode
             val matchesFilter = when (f) {
                 LibraryFilter.All -> true
                 LibraryFilter.Starred -> n.starred
-                LibraryFilter.Due -> !n.mastered && n.nextDueDay <= day
+                LibraryFilter.Due -> !n.mastered && n.introduced && n.nextDueDay <= day
                 LibraryFilter.Mastered -> n.mastered
                 is LibraryFilter.Deck -> n.subject == f.subject
             }
@@ -113,14 +162,18 @@ class LibraryViewModel(val repo: Repository, state: SavedStateHandle) : ViewMode
                 n.subject.lowercase().contains(terms) ||
                 n.keywords.any { it.lowercase().contains(terms) }
             matchesFilter && matchesQuery
+        }.let { found ->
+            // Inside a deck, the sender's reading order (then oldest first).
+            if (f is LibraryFilter.Deck) found.sortedWith(compareBy<NoteWithAttachments>({ it.note.position ?: Int.MAX_VALUE }, { it.note.createdAt })) else found
         }
-        LibraryState(true, list, decks.map { it.subject }, f, q, day)
+        LibraryState(true, list, decks.map { it.subject }, decks.associate { it.subject to it.fresh }, f, q, day)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState(filter = initial))
 
     companion object {
         val Factory = viewModelFactory {
             initializer {
-                LibraryViewModel((this[APPLICATION_KEY] as RemindApp).repository, createSavedStateHandle())
+                val app = this[APPLICATION_KEY] as RemindApp
+                LibraryViewModel(app.repository, app, createSavedStateHandle())
             }
         }
     }
@@ -132,6 +185,8 @@ fun LibraryScreen(
     onBack: () -> Unit,
     onOpenNote: (Long) -> Unit,
     onPractice: (deck: String?, starred: Boolean) -> Unit,
+    onMock: (deck: String) -> Unit,
+    onLearn: (deck: String) -> Unit,
     vm: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -145,6 +200,7 @@ fun LibraryScreen(
         is LibraryFilter.Deck -> deckName(filter.subject)
     }
     val canPractice = (filter is LibraryFilter.Deck || filter == LibraryFilter.Starred) && state.notes.isNotEmpty()
+    var menu by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -154,13 +210,38 @@ fun LibraryScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
-                    if (canPractice) {
-                        TextButton(onClick = {
-                            when (filter) {
-                                is LibraryFilter.Deck -> onPractice(filter.subject, false)
-                                else -> onPractice(null, true)
+                    if (filter is LibraryFilter.Deck) {
+                        val fresh = state.fresh[filter.subject] ?: 0
+                        if (fresh > 0) {
+                            TextButton(onClick = { onLearn(filter.subject) }) {
+                                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(tr("  Seekho ($fresh)", "  Learn ($fresh)"))
                             }
-                        }) {
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (canPractice) {
+                                    DropdownMenuItem(
+                                        text = { Text("Practice") },
+                                        leadingIcon = { Icon(Icons.Default.School, null) },
+                                        onClick = { menu = false; onPractice(filter.subject, false) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(tr("Mock interview (2 min/sawaal)", "Mock interview (2 min each)")) },
+                                        leadingIcon = { Icon(Icons.Default.Timer, null) },
+                                        onClick = { menu = false; onMock(filter.subject) },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(tr("Deck ki list share karo (LLM ke liye)", "Share deck list (for an LLM)")) },
+                                    leadingIcon = { Icon(Icons.Default.CloudUpload, null) },
+                                    onClick = { menu = false; vm.shareDeck(filter.subject) },
+                                )
+                            }
+                        }
+                    } else if (canPractice) {
+                        TextButton(onClick = { onPractice(null, true) }) {
                             Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(18.dp))
                             Text("  Practice")
                         }
@@ -246,6 +327,62 @@ fun LibraryScreen(
             }
         }
     }
+
+    ShareDialog(vm.share, onDismiss = vm::dismissShare)
+}
+
+/** Progress, then the share link with copy / share buttons. */
+@Composable
+private fun ShareDialog(state: ShareState, onDismiss: () -> Unit) {
+    if (state == ShareState.Idle) return
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var copied by remember(state) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Deck ki list", "Deck list")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when (state) {
+                    ShareState.Sharing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        Text(tr("   Server pe bhej rahe hain…", "   Sending to the server…"))
+                    }
+                    is ShareState.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)
+                    is ShareState.Done -> {
+                        Text(
+                            tr(
+                                "${state.count} notes ki list ready hai. Ye link LLM ko do aur bolo: \"is deck me jo nahi hai, wo naye notes likho.\" Dobara share karne pe purana link band ho jayega.",
+                                "A list of ${state.count} notes is ready. Give this link to an LLM and ask it to write notes for what's missing. Sharing again retires this link.",
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(state.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                clipboard.setText(AnnotatedString(state.url))
+                                copied = true
+                            }) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(if (copied) tr("  Copy ho gaya", "  Copied") else "  Copy")
+                            }
+                            TextButton(onClick = {
+                                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, state.url)
+                                context.startActivity(Intent.createChooser(send, null))
+                            }) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text("  Share")
+                            }
+                        }
+                    }
+                    ShareState.Idle -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            if (state != ShareState.Sharing) TextButton(onClick = onDismiss) { Text("OK") }
+        },
+    )
 }
 
 @Composable

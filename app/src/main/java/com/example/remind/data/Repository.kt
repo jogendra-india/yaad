@@ -7,11 +7,38 @@ import com.example.remind.notify.DigestScheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 fun today(): Long = LocalDate.now().toEpochDay()
+
+/** What a review would do to a note: next stage and due day, plus the FSRS state when that is on. */
+data class ReviewOutcome(
+    val stage: Int,
+    val nextDueDay: Long,
+    val mastered: Boolean,
+    val stability: Double?,
+    val difficulty: Double?,
+)
+
+/** A note as it arrives from the inbox, files already downloaded into the store. */
+data class SyncedNote(
+    val remoteId: String,
+    val title: String,
+    val body: String,
+    val subject: String,
+    val keywords: List<String>,
+    val createdAt: Long,
+    val noteKey: String?,
+    val position: Int?,
+    val related: List<String>,
+    val attachments: List<DraftAttachment>,
+)
+
+enum class SyncSave { ADDED, UPDATED, ALREADY_HAD }
 
 /** An attachment picked in the editor; its file already exists in the store. */
 data class DraftAttachment(val fileName: String, val type: AttachmentType, val existingId: Long? = null)
@@ -49,6 +76,15 @@ class Repository(
         _readingFont.value = enabled
     }
 
+    /** Smart schedule (FSRS) instead of the fixed gap list. */
+    private val _fsrs = MutableStateFlow(prefs.getBoolean(KEY_FSRS, false))
+    val fsrs: StateFlow<Boolean> = _fsrs
+
+    fun setFsrs(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FSRS, enabled).apply()
+        _fsrs.value = enabled
+    }
+
     fun setDynamicColor(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DYNAMIC, enabled).apply()
         _dynamicColor.value = enabled
@@ -80,6 +116,26 @@ class Repository(
     fun observeStarredCount() = db.notes().observeStarredCount()
 
     suspend fun idsInDeck(subject: String) = db.notes().idsInDeck(subject)
+    suspend fun freshInDeck(subject: String) = db.notes().freshInDeck(subject)
+    suspend fun notesInDeck(subject: String) = db.notes().notesInDeck(subject)
+    suspend fun notesByKeys(keys: List<String>): List<Note> =
+        if (keys.isEmpty()) emptyList() else keys.chunked(500).flatMap { db.notes().byKeys(it) }
+
+    /** Walkthrough: the note has been read once; from now on it is revised like any other. */
+    suspend fun introduce(note: Note) {
+        db.notes().introduce(note.id, Scheduler.firstDueDay(note.intervals, today()))
+    }
+
+    /** Registers a deck name so the picker offers it even before (or after) it has notes. */
+    suspend fun addDeck(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isNotEmpty()) db.decks().insert(Deck(trimmed))
+    }
+
+    /** Adds a file that is already in the store to a note (e.g. a recorded practice answer). */
+    suspend fun addAttachment(noteId: Long, fileName: String, type: AttachmentType) {
+        db.attachments().insert(Attachment(noteId = noteId, fileName = fileName, type = type))
+    }
     suspend fun starredIds() = db.notes().starredIds()
     suspend fun setStarred(id: Long, starred: Boolean) = db.notes().setStarred(id, starred)
 
@@ -146,6 +202,7 @@ class Repository(
                 )
                 existing.id
             }
+            if (subject.isNotBlank()) db.decks().insert(Deck(subject))
             removed.forEach { db.attachments().delete(it) }
             attachments.filter { it.existingId == null }.forEach {
                 db.attachments().insert(Attachment(noteId = id, fileName = it.fileName, type = it.type))
@@ -164,39 +221,100 @@ class Repository(
 
     /**
      * Saves a note pulled from the inbox together with its already-downloaded files, in one
-     * transaction. Returns false (and saves nothing) when a note with this remoteId already exists.
+     * transaction. A note with the same [SyncedNote.noteKey] is updated in place: text, deck,
+     * order and files are replaced (voice recordings stay), its review schedule is kept. For [SyncSave.ALREADY_HAD]
+     * nothing was saved and the caller drops the downloaded files.
      */
-    suspend fun insertSyncedNote(
-        remoteId: String,
-        title: String,
-        body: String,
-        subject: String,
-        keywords: List<String>,
-        createdAt: Long,
-        attachments: List<DraftAttachment>,
-    ): Boolean = db.withTransaction {
-        if (db.notes().existingRemoteIds(listOf(remoteId)).isNotEmpty()) return@withTransaction false
-        val intervals = defaultIntervals
-        val id = db.notes().insert(
-            Note(
-                title = title,
-                body = body,
-                subject = subject,
-                keywords = keywords,
-                intervals = intervals,
-                nextDueDay = Scheduler.firstDueDay(intervals, today()),
-                createdAt = createdAt,
-                remoteId = remoteId,
-            )
+    suspend fun saveSyncedNote(entry: SyncedNote): SyncSave {
+        var replaced: List<Attachment> = emptyList()
+        val outcome = db.withTransaction {
+            if (db.notes().existingRemoteIds(listOf(entry.remoteId)).isNotEmpty()) {
+                SyncSave.ALREADY_HAD
+            } else {
+                if (entry.subject.isNotBlank()) db.decks().insert(Deck(entry.subject))
+                val existing = entry.noteKey?.let { db.notes().byKey(it) }
+                val id = if (existing != null) {
+                    db.notes().update(
+                        existing.copy(
+                            title = entry.title,
+                            body = entry.body,
+                            subject = entry.subject,
+                            keywords = entry.keywords,
+                            position = entry.position,
+                            related = entry.related,
+                            remoteId = entry.remoteId,
+                        )
+                    )
+                    // Voice recordings are the user's own (e.g. saved practice answers): keep them.
+                    replaced = db.attachments().forNote(existing.id).filter { it.type != AttachmentType.AUDIO }
+                    replaced.forEach { db.attachments().delete(it) }
+                    existing.id
+                } else {
+                    val intervals = defaultIntervals
+                    db.notes().insert(
+                        Note(
+                            title = entry.title,
+                            body = entry.body,
+                            subject = entry.subject,
+                            keywords = entry.keywords,
+                            intervals = intervals,
+                            nextDueDay = Scheduler.firstDueDay(intervals, today()),
+                            createdAt = entry.createdAt,
+                            remoteId = entry.remoteId,
+                            noteKey = entry.noteKey,
+                            position = entry.position,
+                            related = entry.related,
+                            // Notes sent in a reading order wait in the deck's walkthrough first.
+                            introduced = entry.position == null,
+                        )
+                    )
+                }
+                entry.attachments.forEach {
+                    db.attachments().insert(Attachment(noteId = id, fileName = it.fileName, type = it.type))
+                }
+                if (existing != null) SyncSave.UPDATED else SyncSave.ADDED
+            }
+        }
+        replaced.forEach { store.delete(it.fileName) }
+        return outcome
+    }
+
+    /** What rating [result] would do to [note] today, under the fixed gaps or FSRS. */
+    fun outcomeFor(note: Note, result: ReviewResult, day: Long = today()): ReviewOutcome {
+        if (!_fsrs.value) {
+            val o = Scheduler.review(note.stage, note.intervals, result, day)
+            return ReviewOutcome(o.stage, o.nextDueDay, o.mastered, note.stability, note.difficulty)
+        }
+        val lastDay = note.lastReviewedAt?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+        }
+        val elapsed = if (lastDay == null) 0L else (day - lastDay).coerceAtLeast(0L)
+        // A note already some way up the fixed ladder starts FSRS from its current gap.
+        val seedStability = note.stability ?: if (note.stage > 0 && note.intervals.isNotEmpty()) {
+            note.intervals[(note.stage - 1).coerceIn(0, note.intervals.lastIndex)].toDouble()
+        } else {
+            null
+        }
+        val seedDifficulty = note.difficulty ?: if (seedStability != null) 5.0 else null
+        val state = Fsrs.next(seedStability, seedDifficulty, elapsed, result)
+        val stage = when (result) {
+            ReviewResult.FORGOT -> 0
+            ReviewResult.HARD -> note.stage
+            ReviewResult.GOOD -> note.stage + 1
+        }.coerceIn(0, note.intervals.size)
+        return ReviewOutcome(
+            stage = stage,
+            nextDueDay = day + state.intervalDays,
+            mastered = state.intervalDays >= Fsrs.MASTERED_DAYS,
+            stability = state.stability,
+            difficulty = state.difficulty,
         )
-        attachments.forEach { db.attachments().insert(Attachment(noteId = id, fileName = it.fileName, type = it.type)) }
-        true
     }
 
     suspend fun review(noteId: Long, result: ReviewResult) {
         val note = db.notes().get(noteId)?.note ?: return
         val day = today()
-        val outcome = Scheduler.review(note.stage, note.intervals, result, day)
+        val outcome = outcomeFor(note, result, day)
         val now = System.currentTimeMillis()
         db.withTransaction {
             db.notes().update(
@@ -205,6 +323,8 @@ class Repository(
                     nextDueDay = outcome.nextDueDay,
                     mastered = outcome.mastered,
                     lastReviewedAt = now,
+                    stability = outcome.stability,
+                    difficulty = outcome.difficulty,
                 )
             )
             db.reviewLogs().insert(ReviewLog(noteId = noteId, reviewedAt = now, day = day, result = result))
@@ -213,12 +333,19 @@ class Repository(
 
     suspend fun resetProgress(note: Note) {
         db.notes().update(
-            note.copy(stage = 0, mastered = false, nextDueDay = Scheduler.firstDueDay(note.intervals, today()))
+            note.copy(
+                stage = 0,
+                mastered = false,
+                introduced = true,
+                stability = null,
+                difficulty = null,
+                nextDueDay = Scheduler.firstDueDay(note.intervals, today()),
+            )
         )
     }
 
     suspend fun makeDueToday(note: Note) {
-        db.notes().update(note.copy(nextDueDay = today(), mastered = false))
+        db.notes().update(note.copy(nextDueDay = today(), mastered = false, introduced = true))
     }
 
     suspend fun delete(item: NoteWithAttachments) {
@@ -311,6 +438,7 @@ class Repository(
         const val KEY_THEME = "theme_mode"
         const val KEY_DYNAMIC = "dynamic_color"
         const val KEY_READING_FONT = "reading_font"
+        const val KEY_FSRS = "fsrs_enabled"
         const val KEY_REMINDERS = "reminders_enabled"
         const val KEY_RANDOM = "random_enabled"
         const val KEY_RANDOM_START = "random_start_minute"

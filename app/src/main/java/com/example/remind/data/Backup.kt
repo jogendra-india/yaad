@@ -25,6 +25,7 @@ class Backup(private val context: Context, private val repo: Repository) {
         val attachments = db.attachments().all()
         val logs = db.reviewLogs().all()
         val digests = db.digests().all()
+        val decks = db.decks().all()
 
         val json = JSONObject().apply {
             put("version", 1)
@@ -34,6 +35,7 @@ class Backup(private val context: Context, private val repo: Repository) {
             put("attachments", JSONArray(attachments.map { it.toJson() }))
             put("reviewLogs", JSONArray(logs.map { it.toJson() }))
             put("digests", JSONArray(digests.map { it.toJson() }))
+            put("decks", JSONArray(decks.map { JSONObject().put("name", it.name).put("createdAt", it.createdAt) }))
         }
 
         val output = context.contentResolver.openOutputStream(target) ?: error("Cannot open backup file")
@@ -88,6 +90,10 @@ class Backup(private val context: Context, private val repo: Repository) {
         val attachments = data.getJSONArray("attachments").objects().map(::attachmentFromJson)
         val logs = data.getJSONArray("reviewLogs").objects().map(::logFromJson)
         val digests = data.getJSONArray("digests").objects().map(::digestFromJson)
+        // Backups from before decks were stored: rebuild them from the notes.
+        val decks = data.optJSONArray("decks")?.objects()
+            ?.map { Deck(it.getString("name"), it.optLong("createdAt", System.currentTimeMillis())) }
+            ?: notes.map { it.subject }.filter { it.isNotBlank() }.distinct().map { Deck(it) }
 
         val oldAttachments = db.attachments().all()
         db.digests().all().forEach { DigestScheduler.cancel(context, it) }
@@ -95,6 +101,8 @@ class Backup(private val context: Context, private val repo: Repository) {
         db.withTransaction {
             db.notes().deleteAll()
             db.digests().deleteAll()
+            db.decks().deleteAll()
+            decks.forEach { db.decks().insert(it) }
             notes.forEach { db.notes().insert(it) }
             attachments.forEach { db.attachments().insert(it) }
             logs.forEach { db.reviewLogs().insert(it) }
@@ -133,11 +141,18 @@ class Backup(private val context: Context, private val repo: Repository) {
         put("createdAt", createdAt)
         put("lastReviewedAt", lastReviewedAt ?: JSONObject.NULL)
         put("remoteId", remoteId ?: JSONObject.NULL)
+        put("noteKey", noteKey ?: JSONObject.NULL)
+        put("position", position ?: JSONObject.NULL)
+        put("introduced", introduced)
+        put("related", JSONArray(related))
+        put("stability", stability ?: JSONObject.NULL)
+        put("difficulty", difficulty ?: JSONObject.NULL)
     }
 
     private fun noteFromJson(o: JSONObject): Note {
         val keywords = o.getJSONArray("keywords")
         val intervals = o.getJSONArray("intervals")
+        val related = o.optJSONArray("related") ?: JSONArray()
         return Note(
             id = o.getLong("id"),
             title = o.getString("title"),
@@ -152,6 +167,12 @@ class Backup(private val context: Context, private val repo: Repository) {
             createdAt = o.getLong("createdAt"),
             lastReviewedAt = if (o.isNull("lastReviewedAt")) null else o.getLong("lastReviewedAt"),
             remoteId = if (o.isNull("remoteId")) null else o.optString("remoteId").ifEmpty { null },
+            noteKey = if (o.isNull("noteKey")) null else o.optString("noteKey").ifEmpty { null },
+            position = if (o.isNull("position")) null else o.getInt("position"),
+            introduced = o.optBoolean("introduced", true),
+            related = (0 until related.length()).map { related.getString(it) },
+            stability = if (o.isNull("stability")) null else o.getDouble("stability"),
+            difficulty = if (o.isNull("difficulty")) null else o.getDouble("difficulty"),
         )
     }
 

@@ -85,6 +85,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -602,7 +603,10 @@ private fun FormatButton(icon: ImageVector, label: String, active: Boolean, onCl
 private fun SubjectField(vm: EditNoteViewModel, modifier: Modifier = Modifier) {
     val subjects by vm.subjects.collectAsStateWithLifecycle(emptyList())
     var expanded by remember { mutableStateOf(false) }
-    val suggestions = subjects.filter { it.contains(vm.subject, ignoreCase = true) && !it.equals(vm.subject, ignoreCase = true) }
+    // Empty field (or a deck already picked): every deck. Typing: the decks that match.
+    val typed = vm.subject.trim()
+    val exact = subjects.any { it.equals(typed, ignoreCase = true) }
+    val suggestions = if (typed.isEmpty() || exact) subjects else subjects.filter { it.contains(typed, ignoreCase = true) }
 
     androidx.compose.material3.ExposedDropdownMenuBox(
         expanded = expanded && suggestions.isNotEmpty(),
@@ -615,9 +619,18 @@ private fun SubjectField(vm: EditNoteViewModel, modifier: Modifier = Modifier) {
             label = { Text("Deck") },
             placeholder = { Text("Physics, DSA…") },
             singleLine = true,
+            trailingIcon = {
+                if (subjects.isNotEmpty()) {
+                    androidx.compose.material3.ExposedDropdownMenuDefaults.TrailingIcon(
+                        expanded = expanded && suggestions.isNotEmpty(),
+                        modifier = Modifier.menuAnchor(androidx.compose.material3.MenuAnchorType.SecondaryEditable),
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             modifier = Modifier
                 .fillMaxWidth()
+                .onFocusChanged { if (it.isFocused) expanded = true }
                 .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryEditable),
         )
         ExposedDropdownMenu(

@@ -125,6 +125,7 @@ fun NoteDetailScreen(
     onBack: () -> Unit,
     onEdit: (Long) -> Unit,
     onRevise: (Long) -> Unit,
+    onOpenNote: (Long) -> Unit,
     vm: NoteDetailViewModel = viewModel(factory = NoteDetailViewModel.Factory),
 ) {
     val item by vm.note.collectAsStateWithLifecycle()
@@ -221,7 +222,26 @@ fun NoteDetailScreen(
                 )
             }
 
+            if (!note.introduced) {
+                Text(
+                    tr("Ye note deck ke walkthrough (Seekho) me hai. Padhne ke baad revision shuru hoga.", "This note is waiting in the deck walkthrough (Learn). Revision starts once you've read it."),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             ScheduleCard(note.intervals, note.stage, note.mastered)
+
+            note.stability?.let { stability ->
+                Text(
+                    tr(
+                        "Smart schedule (FSRS): yaaddasht ki taqat ~${stability.toInt().coerceAtLeast(1)} din",
+                        "Smart schedule (FSRS): memory strength ~${stability.toInt().coerceAtLeast(1)} days",
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             KeywordChips(note.keywords)
 
@@ -232,6 +252,8 @@ fun NoteDetailScreen(
             if (current.attachments.isNotEmpty()) {
                 AttachmentGallery(current.attachments.map { store.file(it.fileName) to it.type })
             }
+
+            RelatedNotes(note.related, lookup = { vm.repo.notesByKeys(it) }, onOpen = onOpenNote)
 
             if (logs.isNotEmpty()) {
                 HorizontalDivider()

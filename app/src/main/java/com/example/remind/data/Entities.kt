@@ -1,5 +1,6 @@
 package com.example.remind.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -8,7 +9,10 @@ import androidx.room.PrimaryKey
 import androidx.room.Relation
 import androidx.room.TypeConverter
 
-@Entity(tableName = "notes", indices = [Index(value = ["remoteId"], unique = true)])
+@Entity(
+    tableName = "notes",
+    indices = [Index(value = ["remoteId"], unique = true), Index(value = ["noteKey"], unique = true)],
+)
 data class Note(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
@@ -24,6 +28,35 @@ data class Note(
     val lastReviewedAt: Long? = null,
     /** Inbox entry id when the note came in through sync; guards against importing it twice. */
     val remoteId: String? = null,
+    /**
+     * Stable id chosen by whoever sent the note (e.g. "agentic-ai/q01"). A later sync with the same
+     * key updates this note in place and keeps its review schedule.
+     */
+    val noteKey: String? = null,
+    /** Reading order inside the deck for the guided walkthrough; null = no particular order. */
+    val position: Int? = null,
+    /**
+     * False while the note waits in the deck's walkthrough ("Seekho"): it is not due and not
+     * reviewed until it has been read once. Notes made on the phone start out true.
+     */
+    @ColumnInfo(defaultValue = "1")
+    val introduced: Boolean = true,
+    /** Keys ([noteKey]) of other notes worth opening next to this one. */
+    @ColumnInfo(defaultValue = "''")
+    val related: List<String> = emptyList(),
+    /** FSRS memory state, set once the note is reviewed with the smart schedule on. */
+    val stability: Double? = null,
+    val difficulty: Double? = null,
+)
+
+/**
+ * A deck name that exists on this phone, even with no notes in it yet, so the deck picker can
+ * offer every deck: ones made here and ones that arrived through sync.
+ */
+@Entity(tableName = "decks")
+data class Deck(
+    @PrimaryKey val name: String,
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 /** DOCUMENT is any other file: PDF, Markdown, text and HTML open in Yaad's viewer, the rest (Word, PowerPoint…) in another app. */
@@ -92,6 +125,8 @@ data class DeckSummary(
     val total: Int,
     val due: Int,
     val mastered: Int,
+    /** Notes still waiting in the walkthrough. */
+    val fresh: Int = 0,
 )
 
 data class NoteWithAttachments(

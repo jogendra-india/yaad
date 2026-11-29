@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
@@ -147,6 +148,7 @@ fun HomeScreen(
     onOpenNote: (Long) -> Unit,
     onStartReview: () -> Unit,
     onOpenLibrary: (deck: String?, starred: Boolean) -> Unit,
+    onLearn: (deck: String) -> Unit,
     onSettings: () -> Unit,
     vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
@@ -239,6 +241,39 @@ fun HomeScreen(
                             onClick = { onOpenLibrary(deck.subject, false) },
                             modifier = Modifier.animateItem(),
                         )
+                    }
+                }
+            }
+
+            val learning = state.decks.filter { it.fresh > 0 }
+            if (learning.isNotEmpty()) {
+                item(key = "learn-header") { SectionHeader(tr("Seekhna baaki", "To learn")) }
+                items(learning, key = { "learn-" + it.subject }) { deck ->
+                    Card(
+                        onClick = { onLearn(deck.subject) },
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(),
+                    ) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(deckName(deck.subject), style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    tr("${deck.fresh} naye notes, kram se padho", "${deck.fresh} new notes, in order"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            Text(tr("Seekho", "Learn"), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }

@@ -41,6 +41,10 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -88,17 +92,20 @@ import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.ViewCarousel
 import com.example.remind.Lang
 import com.example.remind.RemindApp
+import com.example.remind.data.AttachmentType
+import com.example.remind.data.Note
 import com.example.remind.data.NoteWithAttachments
 import com.example.remind.data.Repository
 import com.example.remind.data.ReviewResult
-import com.example.remind.data.Scheduler
 import com.example.remind.data.today
 import com.example.remind.notify.Notifications
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Modes: due queue (default), a single note, or practice over a deck / starred notes.
- * Practice never changes the schedule.
+ * Modes: due queue (default), a single note, practice over a deck / starred notes, or a mock
+ * interview over a deck (practice with a timer per question). Practice and mock never change the
+ * schedule. In every mode the answer can be spoken and recorded before revealing the note.
  *
  * Two ways to go through the queue: flashcard (recall first, then "Show answer") or full view
  * (every note shown in full; swipe between them, rating is optional).
@@ -111,8 +118,12 @@ class ReviewViewModel(
     private val noteId: Long = state["noteId"] ?: -1L
     private val deck: String? = state["deck"]
     private val starred: Boolean = state["starred"] ?: false
+    private val mockArg: Boolean = state["mock"] ?: false
+    /** Mock interview: a deck in random order, a timer per question, schedule untouched. */
+    val mock = mockArg && deck != null
     val practice = deck != null || starred
     val title = when {
+        mock -> "Mock: ${deckName(deck!!)}"
         deck != null -> "Practice: ${deckName(deck)}"
         starred -> "Practice: Starred"
         else -> "Revision"
@@ -129,7 +140,14 @@ class ReviewViewModel(
     val rated = mutableStateMapOf<Long, ReviewResult>()
     var fullView by mutableStateOf(prefs.getBoolean(KEY_FULL_VIEW, false))
         private set
+    /** Full view (swipe, no recall step); a mock interview is always question-first. */
+    val showFull get() = fullView && !mock
     private var busy = false
+
+    /** Spoken answers recorded this session: note id -> file in the store. */
+    val answers = mutableStateMapOf<Long, String>()
+    /** Answers the user kept as a voice attachment on the note. */
+    val keptAnswers = mutableStateMapOf<Long, Boolean>()
 
     val store get() = repo.store
     val total get() = notes?.size ?: 0
@@ -173,8 +191,35 @@ class ReviewViewModel(
     fun preview(result: ReviewResult): Int? {
         val note = current?.note ?: return null
         val day = today()
-        val outcome = Scheduler.review(note.stage, note.intervals, result, day)
+        val outcome = repo.outcomeFor(note, result, day)
         return if (outcome.mastered) null else (outcome.nextDueDay - day).toInt()
+    }
+
+    /** A new recording for [noteId] replaces the previous one, unless that one was kept. */
+    fun setAnswer(noteId: Long, fileName: String) {
+        val old = answers[noteId]
+        if (old != null && keptAnswers[noteId] != true) repo.store.delete(old)
+        answers[noteId] = fileName
+        keptAnswers.remove(noteId)
+    }
+
+    /** Keeps the recorded answer on the note as a voice attachment. */
+    fun keepAnswer(noteId: Long) {
+        val file = answers[noteId] ?: return
+        if (keptAnswers[noteId] == true) return
+        keptAnswers[noteId] = true
+        viewModelScope.launch {
+            repo.addAttachment(noteId, file, AttachmentType.AUDIO)
+            reload(noteId)
+        }
+    }
+
+    suspend fun relatedNotes(keys: List<String>): List<Note> = repo.notesByKeys(keys)
+
+    override fun onCleared() {
+        // Practice recordings nobody kept are not worth the space.
+        answers.forEach { (id, file) -> if (keptAnswers[id] != true) repo.store.delete(file) }
+        super.onCleared()
     }
 
     fun rate(result: ReviewResult) {
@@ -231,6 +276,7 @@ class ReviewViewModel(
 fun ReviewScreen(
     onClose: () -> Unit,
     onEdit: (Long) -> Unit,
+    onOpenNote: (Long) -> Unit,
     vm: ReviewViewModel = viewModel(factory = ReviewViewModel.Factory),
 ) {
     val context = LocalContext.current
@@ -271,7 +317,7 @@ fun ReviewScreen(
                                     Icon(Icons.Default.Edit, contentDescription = tr("Is note ko edit karo", "Edit this note"))
                                 }
                             }
-                            IconButton(onClick = vm::toggleFullView) {
+                            if (!vm.mock) IconButton(onClick = vm::toggleFullView) {
                                 Icon(
                                     if (vm.fullView) Icons.Default.Style else Icons.Default.ViewCarousel,
                                     contentDescription = if (vm.fullView) tr("Flashcard mode", "Flashcard mode")
@@ -290,7 +336,7 @@ fun ReviewScreen(
         },
         bottomBar = {
             val item = vm.current
-            if (item != null && !vm.finished && vm.fullView) {
+            if (item != null && !vm.finished && vm.showFull) {
                 Surface(tonalElevation = 3.dp) {
                     Column(
                         Modifier
@@ -353,7 +399,7 @@ fun ReviewScreen(
                 vm.notes == null -> Unit
                 total == 0 -> NothingToReview(vm.practice, onClose)
                 vm.finished -> FinishedView(vm, onClose)
-                vm.fullView -> FullViewPager(vm)
+                vm.showFull -> FullViewPager(vm, onOpenNote)
                 else -> AnimatedContent(
                     targetState = vm.current,
                     contentKey = { it?.note?.id },
@@ -363,7 +409,7 @@ fun ReviewScreen(
                     },
                     label = "card",
                 ) { item ->
-                    if (item != null) ReviewCard(item, vm, revealed = vm.revealed)
+                    if (item != null) ReviewCard(item, vm, revealed = vm.revealed, onOpenNote = onOpenNote)
                 }
             }
         }
@@ -372,7 +418,7 @@ fun ReviewScreen(
 
 /** Full view: every note shown in full, side by side; swipe to move between them. */
 @Composable
-private fun FullViewPager(vm: ReviewViewModel) {
+private fun FullViewPager(vm: ReviewViewModel, onOpenNote: (Long) -> Unit) {
     val notes = vm.notes ?: return
     val pagerState = rememberPagerState(initialPage = vm.index.coerceIn(0, notes.lastIndex)) { notes.size }
     // Swipe → current note; rating → pager follows to the next unrated note.
@@ -385,13 +431,14 @@ private fun FullViewPager(vm: ReviewViewModel) {
         key = { notes[it].note.id },
         modifier = Modifier.fillMaxSize(),
     ) { page ->
-        ReviewCard(notes[page], vm, revealed = true)
+        ReviewCard(notes[page], vm, revealed = true, onOpenNote = onOpenNote)
     }
 }
 
 @Composable
-private fun ReviewCard(item: NoteWithAttachments, vm: ReviewViewModel, revealed: Boolean) {
+private fun ReviewCard(item: NoteWithAttachments, vm: ReviewViewModel, revealed: Boolean, onOpenNote: (Long) -> Unit) {
     val note = item.note
+    var recording by remember(note.id) { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxSize()
@@ -432,12 +479,23 @@ private fun ReviewCard(item: NoteWithAttachments, vm: ReviewViewModel, revealed:
                     enter = fadeIn(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
-                    Text(
-                        tr("Pehle khud yaad karo: keywords kya the, main points kya the? Phir jawab dekho.", "Recall it first: what were the keywords and main points? Then check the answer."),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (vm.mock) MockTimer(note.id) { vm.revealed = true }
+                        Text(
+                            if (vm.mock) tr("Interview jaisa jawab bolo (English me), phir jawab dekho.", "Answer out loud as in an interview, then check the answer.")
+                            else tr("Pehle khud yaad karo: keywords kya the, main points kya the? Phir jawab dekho.", "Recall it first: what were the keywords and main points? Then check the answer."),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+
+                SpokenAnswer(
+                    file = vm.answers[note.id]?.let { vm.store.file(it) },
+                    kept = vm.keptAnswers[note.id] == true,
+                    onRecord = { recording = true },
+                    onKeep = { vm.keepAnswer(note.id) },
+                )
 
                 AnimatedVisibility(
                     visible = revealed,
@@ -450,6 +508,7 @@ private fun ReviewCard(item: NoteWithAttachments, vm: ReviewViewModel, revealed:
                         if (item.attachments.isNotEmpty()) {
                             AttachmentGallery(item.attachments.map { vm.store.file(it.fileName) to it.type })
                         }
+                        RelatedNotes(note.related, lookup = { vm.relatedNotes(it) }, onOpen = onOpenNote)
                         if (note.keywords.isEmpty() && note.body.isBlank() && item.attachments.isEmpty()) {
                             Text(
                                 tr("Is note me sirf title hai. Edit karke keywords ya photo add karo.", "This note only has a title. Edit it to add keywords or a photo."),
@@ -461,6 +520,68 @@ private fun ReviewCard(item: NoteWithAttachments, vm: ReviewViewModel, revealed:
                 }
             }
         }
+    }
+    if (recording) {
+        VoiceRecorderDialog(
+            store = vm.store,
+            onDismiss = { recording = false },
+            onSaved = { name ->
+                recording = false
+                vm.setAnswer(note.id, name)
+            },
+        )
+    }
+}
+
+/** The answer the user spoke for this card: record, play back against the note, keep it. */
+@Composable
+private fun SpokenAnswer(file: java.io.File?, kept: Boolean, onRecord: () -> Unit, onKeep: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (file != null) {
+            Text(
+                tr("Tumhara jawab", "Your answer"),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            AudioPlayer(file)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = onRecord) {
+                Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (file == null) tr("Bol kar jawab do", "Say your answer") else tr("Dobara bolo", "Record again"))
+            }
+            if (file != null) {
+                if (kept) {
+                    Text(tr("Note me save hai", "Saved to the note"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    TextButton(onClick = onKeep) { Text(tr("Note me rakho", "Keep on note")) }
+                }
+            }
+        }
+    }
+}
+
+/** Mock interview: two minutes per question; when time is up the answer is revealed. */
+@Composable
+private fun MockTimer(noteId: Long, seconds: Int = 120, onTimeUp: () -> Unit) {
+    var left by remember(noteId) { mutableIntStateOf(seconds) }
+    LaunchedEffect(noteId) {
+        while (left > 0) {
+            delay(1000)
+            left--
+        }
+        onTimeUp()
+    }
+    val color = if (left <= 20) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.Timer, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "%d:%02d".format(left / 60, left % 60),
+            style = MaterialTheme.typography.titleMedium,
+            color = color,
+        )
     }
 }
 

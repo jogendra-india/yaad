@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BatteryAlert
@@ -176,6 +177,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit, vm: SettingsVi
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val dynamicColor by vm.dynamicColor.collectAsStateWithLifecycle()
     val readingFont by vm.readingFont.collectAsStateWithLifecycle()
+    val fsrsOn by vm.repo.fsrs.collectAsStateWithLifecycle()
     val remindersOn by vm.remindersEnabled.collectAsStateWithLifecycle()
     val randomOn by vm.randomEnabled.collectAsStateWithLifecycle()
     val randomStart by vm.randomStart.collectAsStateWithLifecycle()
@@ -471,6 +473,23 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit, vm: SettingsVi
             }
 
             SettingsSection("Revision schedule") {
+                ListItem(
+                    headlineContent = { Text(tr("Smart schedule (FSRS)", "Smart schedule (FSRS)")) },
+                    supportingContent = {
+                        Text(
+                            if (fsrsOn) tr(
+                                "Har note ka gap uski yaaddasht ke hisaab se khud tay hota hai (Anki wala algorithm). Neeche wale gaps ab use nahi hote.",
+                                "Each note's gap adapts to how well you remember it (the algorithm Anki uses). The gaps below are not used.",
+                            ) else tr(
+                                "Off: neeche wale fixed gaps chalte hain.",
+                                "Off: the fixed gaps below are used.",
+                            ),
+                        )
+                    },
+                    leadingContent = { Icon(Icons.Default.AutoAwesome, null) },
+                    trailingContent = { Switch(checked = fsrsOn, onCheckedChange = vm.repo::setFsrs) },
+                    colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                )
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = vm.intervalsText,

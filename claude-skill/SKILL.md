@@ -86,10 +86,27 @@ python ~/.claude/skills/yaad/yaad_push.py --title "..." --body-file note.html --
 - Attach only files the user pointed at or that you made for the note.
 - Never Read images yourself (global rule). Reef and email attachments are fine to pass on as files.
 
+### Series of notes: keys, order, links (app 1.21+)
+
+For a set of notes that belong together (a course, an interview-prep module):
+
+- **Read the deck first** so nothing is repeated: `python ~/.claude/skills/yaad/yaad_push.py --deck "<deck>"`
+  prints what the phone already has in that deck (titles, keys, keywords, short summaries).
+  If it says there is no snapshot, ask the user to share it from the phone
+  (Library -> deck -> menu -> "Deck ki list share karo"), or carry on if the deck is new.
+  The user may also paste a `.../api/yaad/shared/<token>/` link: it is the same list as Markdown.
+- `--key deck-slug/q01`: a stable id. Pushing the same key again **updates** that note on the
+  phone (text, deck, order, files) and keeps its review schedule, so fix a note by re-pushing it,
+  never by pushing a second copy. Keys: letters, digits and `. _ / -`.
+- `--position N`: reading order. Notes with a position wait in the deck's guided walkthrough
+  ("Seekho") and start their review schedule only after the user has read them.
+- `--related key1,key2`: shows tappable links to those notes.
+
 ## Other commands
 
 - `--ping` → `200 {"name":"personal","pending":N}` checks URL + key.
 - `--pending` → entries still waiting on the server (not yet synced to the phone).
+- `--decks` → decks the phone has shared; `--deck NAME` → that deck's note list as Markdown.
 
 ## API (for reference)
 

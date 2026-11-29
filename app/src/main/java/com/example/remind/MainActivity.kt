@@ -47,6 +47,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.remind.ui.EditNoteScreen
 import com.example.remind.ui.HomeScreen
+import com.example.remind.ui.LearnScreen
 import com.example.remind.ui.LibraryScreen
 import com.example.remind.ui.NoteDetailScreen
 import com.example.remind.ui.RemindTheme
@@ -120,7 +121,8 @@ private object Routes {
     const val LIBRARY = "library?deck={deck}&starred={starred}"
     const val EDIT = "edit?noteId={noteId}"
     const val NOTE = "note/{noteId}"
-    const val REVIEW = "review?noteId={noteId}&deck={deck}&starred={starred}"
+    const val REVIEW = "review?noteId={noteId}&deck={deck}&starred={starred}&mock={mock}"
+    const val LEARN = "learn?deck={deck}"
     const val SETTINGS = "settings"
     const val HISTORY = "notifications"
 
@@ -129,8 +131,10 @@ private object Routes {
 
     fun edit(noteId: Long = -1) = "edit?noteId=$noteId"
     fun note(noteId: Long) = "note/$noteId"
-    fun review(noteId: Long = -1, deck: String? = null, starred: Boolean = false) =
-        "review?noteId=$noteId&starred=$starred" + (deck?.let { "&deck=" + Uri.encode(it) } ?: "")
+    fun review(noteId: Long = -1, deck: String? = null, starred: Boolean = false, mock: Boolean = false) =
+        "review?noteId=$noteId&starred=$starred&mock=$mock" + (deck?.let { "&deck=" + Uri.encode(it) } ?: "")
+
+    fun learn(deck: String) = "learn?deck=" + Uri.encode(deck)
 }
 
 private const val DURATION = 320
@@ -172,6 +176,7 @@ private fun RemindNavHost(reviewRequest: Int) {
                 onOpenNote = { nav.navigate(Routes.note(it)) },
                 onStartReview = { nav.navigate(Routes.review()) },
                 onOpenLibrary = { deck, starred -> nav.navigate(Routes.library(deck, starred)) },
+                onLearn = { nav.navigate(Routes.learn(it)) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
             )
         } }
@@ -186,6 +191,8 @@ private fun RemindNavHost(reviewRequest: Int) {
                 onBack = { nav.popBackStack() },
                 onOpenNote = { nav.navigate(Routes.note(it)) },
                 onPractice = { deck, starred -> nav.navigate(Routes.review(deck = deck, starred = starred)) },
+                onMock = { nav.navigate(Routes.review(deck = it, mock = true)) },
+                onLearn = { nav.navigate(Routes.learn(it)) },
             )
         } }
         composable(
@@ -203,6 +210,7 @@ private fun RemindNavHost(reviewRequest: Int) {
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(Routes.edit(it)) },
                 onRevise = { nav.navigate(Routes.review(noteId = it)) },
+                onOpenNote = { nav.navigate(Routes.note(it)) },
             )
         } }
         composable(
@@ -211,13 +219,24 @@ private fun RemindNavHost(reviewRequest: Int) {
                 navArgument("noteId") { type = NavType.LongType; defaultValue = -1L },
                 navArgument("deck") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("starred") { type = NavType.BoolType; defaultValue = false },
+                navArgument("mock") { type = NavType.BoolType; defaultValue = false },
             ),
             enterTransition = { slideInVertically(tween(DURATION)) { it / 3 } + fadeIn(tween(DURATION)) },
             popExitTransition = { slideOutVertically(tween(DURATION)) { it / 3 } + fadeOut(tween(DURATION / 2)) },
         ) {
             // Flashcards stay unselectable on purpose (tap to reveal / swipe). Edit opens the
             // editor; closing or saving it comes straight back to the same card.
-            ReviewScreen(onClose = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.edit(it)) })
+            ReviewScreen(
+                onClose = { nav.popBackStack() },
+                onEdit = { nav.navigate(Routes.edit(it)) },
+                onOpenNote = { nav.navigate(Routes.note(it)) },
+            )
+        }
+        composable(
+            Routes.LEARN,
+            arguments = listOf(navArgument("deck") { type = NavType.StringType; defaultValue = "" }),
+        ) {
+            LearnScreen(onClose = { nav.popBackStack() }, onOpenNote = { nav.navigate(Routes.note(it)) })
         }
         composable(Routes.SETTINGS) {
             Selectable { SettingsScreen(onBack = { nav.popBackStack() }, onOpenHistory = { nav.navigate(Routes.HISTORY) }) }

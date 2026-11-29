@@ -8,8 +8,15 @@
 
 - **Rich notes**: title, deck (subject), keywords, formatted text, plus camera/gallery photos, a handwriting pad, voice recordings, videos and documents (PDF, Markdown, text and HTML open in Yaad's own viewer, with pinch zoom for PDFs; Word, PowerPoint and the rest open in the app that handles them). Any attachment can be saved back to the phone.
 - **Annotate and edit**: draw on photos and PDF pages (pen, bold, highlighter, eraser, undo; two fingers zoom). A stylus works too, with palm rejection: once a stylus is used, fingers only move the page, and the stylus eraser end erases. Drawings on photos are saved into the image; PDF annotations are kept beside the PDF (so pages stay sharp) and drawn into the copy when you save or share it. Markdown, text and HTML files can be edited in place.
+- **Guided walkthrough (Seekho)**: notes sent with a reading order wait in their deck's walkthrough and are shown one by one, in order; each starts its revision schedule once read.
+- **Say your answer**: record a spoken answer on any card, play it back against the note, and keep it on the note if you like.
+- **Mock interview**: a deck in random order with a two-minute timer per question; the answer is revealed when time is up. The schedule is untouched.
+- **Smart schedule (optional)**: Settings → Revision schedule → FSRS, the algorithm Anki uses, sets each note's gap from how well you remember it.
+- **Related notes**: notes can link to each other; tap a link to open that note.
+- **Share a deck's note list**: Library → deck → menu → *Share deck list* posts the titles, keys and a short summary of each note (never files) to your server and returns a read-only link. Give it to an LLM before asking for new notes so it doesn't repeat what you already have. Sharing again retires the previous link.
 - **Spaced repetition**: each review is rated *Bhool gaya* (forgot), *Thoda* (partly) or *Yaad tha* (remembered). Forgot restarts the schedule, partly repeats the current gap, remembered moves to the next one. Each rating button shows when the note will come back.
 - **Active recall**: only the title is shown first; tap to reveal keywords, notes and attachments. The pencil in the review bar edits the current card and brings you back to it.
+- **Copy a text file**: Markdown and text attachments have a copy button that copies the whole file.
 - **Copy anything**: long-press to select and copy text on every screen except review and practice (and in the Markdown/HTML viewers).
 - **Daily digests**: any number of reminder times per day, each with its own toggle, plus a master switch. Notifications have *Revise* and *Snooze 1h* actions and survive reboots.
 - **Decks and stars**: browse notes by deck (each note shows when it was added), star important ones, search across titles, keywords and notes, and run a practice session over any deck without touching its schedule.
@@ -29,7 +36,7 @@ Set the same two values in the app (Settings → Sync) and in the extension (its
 - **Server URL**: the inbox API base, e.g. `https://your-server.example/api/yaad`
 - **Key**: the inbox key issued by your server
 
-The server API is five endpoints, all authenticated with the `X-Yaad-Key` header:
+The server API is a handful of endpoints, all authenticated with the `X-Yaad-Key` header except the read-only deck share link:
 
 | Method | Path | Used by |
 |---|---|---|
@@ -38,6 +45,11 @@ The server API is five endpoints, all authenticated with the `X-Yaad-Key` header
 | `GET` | `/entries/?limit=&offset=` | app: waiting entries, oldest first |
 | `GET` | `/attachments/<id>/` | app: one file |
 | `POST` | `/entries/ack/` | app: `{"ids": [...]}` once saved; the server deletes them |
+| `POST` | `/decks/` | app: `{"deck", "notes": [{"title", "key", "position", "keywords", "summary", "mastered"}]}`; returns a `share_url` |
+| `GET` | `/decks/`, `/decks/<id>/` | CLI / LLM tooling: shared deck lists (JSON + Markdown) |
+| `GET` | `/shared/<token>/` | anyone with the link: the deck list as Markdown, read-only, no key |
+
+An entry may also carry `key` (a stable id: re-sending the same key updates the note on the phone and keeps its schedule), `position` (reading order for the walkthrough) and `related` (keys of other notes).
 
 ## Tech
 
