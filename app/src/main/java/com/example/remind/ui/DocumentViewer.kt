@@ -181,6 +181,9 @@ fun DocumentViewerDialog(file: File, onDismiss: () -> Unit) {
                             Icon(Icons.Default.Draw, contentDescription = tr("Is page pe likho", "Annotate this page"))
                         }
                     } else {
+                        if (isMarkdown(file) || isPlainText(file) || isHtml(file)) {
+                            SpeakButton { speechTextOfFile(file) }
+                        }
                         if (isMarkdown(file) || isPlainText(file)) {
                             IconButton(onClick = {
                                 scope.launch {

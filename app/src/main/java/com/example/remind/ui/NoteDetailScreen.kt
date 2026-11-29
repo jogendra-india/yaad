@@ -143,6 +143,7 @@ fun NoteDetailScreen(
                 },
                 actions = {
                     val current = item ?: return@TopAppBar
+                    SpeakButton { speechTextOfNote(current.note.title, current.note.body) }
                     IconButton(onClick = { vm.toggleStar(current) }) {
                         AnimatedContent(
                             targetState = current.note.starred,

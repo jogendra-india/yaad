@@ -458,6 +458,8 @@ private fun ReviewCard(item: NoteWithAttachments, vm: ReviewViewModel, revealed:
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
+                    // Read aloud only once the answer is showing, so it doesn't give it away.
+                    if (revealed) SpeakButton { speechTextOfNote(note.title, note.body) }
                     IconButton(onClick = { vm.toggleStar(item) }) {
                         AnimatedContent(
                             targetState = note.starred,

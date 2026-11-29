@@ -212,7 +212,10 @@ private fun LearnCard(item: NoteWithAttachments, vm: LearnViewModel, onOpenNote:
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(note.title, style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.Top) {
+            Text(note.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            SpeakButton { speechTextOfNote(note.title, note.body) }
+        }
         KeywordChips(note.keywords)
         if (note.body.isNotBlank()) NotesText(note.body, style = MaterialTheme.typography.bodyLarge)
         if (item.attachments.isNotEmpty()) {
