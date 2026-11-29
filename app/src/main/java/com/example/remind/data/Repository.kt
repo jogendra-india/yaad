@@ -232,7 +232,12 @@ class Repository(
                 SyncSave.ALREADY_HAD
             } else {
                 if (entry.subject.isNotBlank()) db.decks().insert(Deck(entry.subject))
-                val existing = entry.noteKey?.let { db.notes().byKey(it) }
+                // A keyed note may replace one pushed before keys existed: same deck, same title.
+                // Adopting it keeps its review history instead of making a duplicate.
+                val existing = entry.noteKey?.let { key ->
+                    db.notes().byKey(key) ?: db.notes().keylessInDeck(entry.subject)
+                        .firstOrNull { sameTitle(it.title, entry.title) }
+                }
                 val id = if (existing != null) {
                     db.notes().update(
                         existing.copy(
@@ -243,6 +248,7 @@ class Repository(
                             position = entry.position,
                             related = entry.related,
                             remoteId = entry.remoteId,
+                            noteKey = entry.noteKey,
                         )
                     )
                     // Voice recordings are the user's own (e.g. saved practice answers): keep them.
@@ -446,4 +452,10 @@ class Repository(
         const val KEY_RANDOM_COUNT = "random_count"
         const val KEY_RANDOM_SEED = "random_seed"
     }
+}
+
+/** Titles match when their letters and digits match, ignoring case, spaces and punctuation. */
+internal fun sameTitle(a: String, b: String): Boolean {
+    fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    return norm(a).isNotEmpty() && norm(a) == norm(b)
 }

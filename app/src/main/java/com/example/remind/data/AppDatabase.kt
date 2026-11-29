@@ -85,6 +85,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE noteKey = :key LIMIT 1")
     suspend fun byKey(key: String): Note?
 
+    @Query("SELECT * FROM notes WHERE noteKey IS NULL AND subject = :subject COLLATE NOCASE")
+    suspend fun keylessInDeck(subject: String): List<Note>
+
     @Query("SELECT * FROM notes WHERE noteKey IN (:keys)")
     suspend fun byKeys(keys: List<String>): List<Note>
 
