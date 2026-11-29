@@ -518,6 +518,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit, vm: SettingsVi
                 }
             }
 
+            SettingsSection(tr("Suno (padh ke sunana)", "Read aloud")) {
+                ReadAloudSettings()
+            }
+
             SettingsSection("Backup") {
                 Text(
                     tr("Sab kuch phone me hi rehta hai. Phone badalne ya kho jaane se pehle backup file bana ke rakho (Drive/PC pe).", "Everything stays on this phone. Keep a backup file (on Drive/PC) before you switch or lose your phone."),
