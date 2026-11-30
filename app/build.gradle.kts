@@ -15,7 +15,7 @@ android {
         targetSdk = 36
         // CI passes the GitHub run number so every build installs over the last one.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 13
-        versionName = "1.26"
+        versionName = "1.27"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

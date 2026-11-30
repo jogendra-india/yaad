@@ -433,12 +433,60 @@ class Repository(
     suspend fun seedIfNeeded() {
         if (prefs.getBoolean(KEY_SEEDED, false)) return
         if (db.digests().all().isEmpty()) db.digests().insert(Digest(hour = 20, minute = 0))
+        if (db.notes().allNotes().isEmpty()) seedWelcomeDeck()
         prefs.edit().putBoolean(KEY_SEEDED, true).apply()
+    }
+
+    /**
+     * First install only: a small "Welcome" deck, due today, so the app is not empty and the
+     * first review shows how Yaad works. The user deletes the notes when done.
+     */
+    private suspend fun seedWelcomeDeck() {
+        val deck = "Welcome"
+        db.withTransaction {
+            db.decks().insert(Deck(deck))
+            WELCOME_NOTES.forEachIndexed { i, (title, keywords, body) ->
+                db.notes().insert(
+                    Note(
+                        title = title,
+                        body = body,
+                        subject = deck,
+                        keywords = keywords,
+                        nextDueDay = today(),
+                        noteKey = "welcome/${i + 1}",
+                        position = i + 1,
+                    )
+                )
+            }
+        }
     }
 
     internal val database get() = db
 
     private companion object {
+        val WELCOME_NOTES = listOf(
+            Triple(
+                "How does Yaad help me remember?",
+                listOf("spaced repetition", "growing gaps"),
+                "<p>Save anything you study as a note. Yaad brings it back for revision after growing gaps: 1, 2, 4, 7, 15, 30 and 60 days.</p>" +
+                    "<p>Each revision makes the memory last longer, so the next gap can be longer too.</p>",
+            ),
+            Triple(
+                "What do the three rating buttons mean?",
+                listOf("Bhool gaya", "Thoda", "Yaad tha"),
+                "<ul><li><b>Bhool gaya</b> (forgot): the note starts its schedule again.</li>" +
+                    "<li><b>Thoda</b> (partly): the same gap repeats.</li>" +
+                    "<li><b>Yaad tha</b> (remembered): the note moves on to the next, longer gap.</li></ul>" +
+                    "<p>Each button shows when the note will come back.</p>",
+            ),
+            Triple(
+                "Why does Yaad show only the title first?",
+                listOf("active recall"),
+                "<p>Trying to recall the answer before you see it is what makes it stick. Think of the answer, then tap to reveal it.</p>" +
+                    "<p>Add your own notes with the + button. Once you know your way around, delete these three Welcome notes.</p>",
+            ),
+        )
+
         const val KEY_INTERVALS = "default_intervals"
         const val KEY_SEEDED = "seeded"
         const val KEY_THEME = "theme_mode"
