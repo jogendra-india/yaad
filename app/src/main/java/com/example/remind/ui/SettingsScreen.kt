@@ -560,6 +560,18 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit, vm: SettingsVi
                 AppUpdateSection()
             }
 
+            // Play's User Data policy wants the privacy policy reachable from inside the app too.
+            TextButton(
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)))
+                    } catch (e: ActivityNotFoundException) {
+                        // No browser installed; nothing else to do.
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(tr("Privacy policy", "Privacy policy")) }
+
             Text(
                 "Yaad v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall,
@@ -640,6 +652,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit, vm: SettingsVi
         )
     }
 }
+
+private const val PRIVACY_POLICY_URL = "https://github.com/jogendra-india/yaad/blob/main/PRIVACY.md"
 
 private fun canExactAlarms(context: android.content.Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
