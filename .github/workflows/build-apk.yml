@@ -30,7 +30,9 @@ jobs:
             echo "YAAD_KEYSTORE=$RUNNER_TEMP/yaad.jks" >> "$GITHUB_ENV"
           fi
 
-      - name: Build APK
+      # github flavor -> APK for GitHub Releases (self-updating).
+      # play flavor   -> AAB for the Play Console, signed with the same key.
+      - name: Build APK and Play bundle
         env:
           VERSION_CODE: ${{ github.run_number }}
           YAAD_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -38,26 +40,30 @@ jobs:
           YAAD_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          if [ -n "$YAAD_KEYSTORE" ]; then
-            ./gradlew --no-daemon assembleRelease
-            src=app/build/outputs/apk/release/app-release.apk
-          else
-            ./gradlew --no-daemon assembleDebug
-            src=app/build/outputs/apk/debug/app-debug.apk
-          fi
           name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
-          mkdir -p out && cp "$src" "out/yaad-$name-$VERSION_CODE.apk"
+          mkdir -p out
+          if [ -n "$YAAD_KEYSTORE" ]; then
+            ./gradlew --no-daemon assembleGithubRelease bundlePlayRelease
+            cp app/build/outputs/apk/github/release/app-github-release.apk "out/yaad-$name-$VERSION_CODE.apk"
+            cp app/build/outputs/bundle/playRelease/app-play-release.aab "out/yaad-play-$name-$VERSION_CODE.aab"
+          else
+            ./gradlew --no-daemon assembleGithubDebug
+            cp app/build/outputs/apk/github/debug/app-github-debug.apk "out/yaad-$name-$VERSION_CODE.apk"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: yaad-apk
-          path: out/*.apk
+          name: yaad-build
+          path: out/*
 
+      # The in-app updater picks the first asset ending in .apk, so the .aab beside it is ignored.
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_NAME }}-${{ github.run_number }}
           name: Yaad ${{ env.VERSION_NAME }} (build ${{ github.run_number }})
-          body: Built from ${{ github.sha }}. Download the APK below and install on Android.
-          files: out/*.apk
+          body: |
+            Built from ${{ github.sha }}. Download the APK below and install on Android.
+            The .aab file is the Play Store bundle; phones can't install it directly.
+          files: out/*

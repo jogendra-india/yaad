@@ -58,6 +58,8 @@ class BootReceiver : BroadcastReceiver() {
         Intent.ACTION_MY_PACKAGE_REPLACED,
         Intent.ACTION_TIME_CHANGED,
         Intent.ACTION_TIMEZONE_CHANGED,
+        // Exact-alarm permission granted (Play build) -> move pending reminders onto exact alarms.
+        "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
     )
 
     override fun onReceive(context: Context, intent: Intent) {

@@ -7,17 +7,26 @@ plugins {
 
 android {
     namespace = "com.example.remind"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.yaad.revision"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // CI passes the GitHub run number so every build installs over the last one.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 13
-        versionName = "1.24"
+        versionName = "1.25"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Two builds of the same app, same applicationId and signing key, so either installs over the other.
+    //  github: the APK on GitHub Releases; updates itself from there (src/github).
+    //  play:   the Play Store bundle; no self-update and no USE_EXACT_ALARM, which Play does not allow (src/play).
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") { dimension = "store" }
+        create("play") { dimension = "store" }
     }
 
     signingConfigs {

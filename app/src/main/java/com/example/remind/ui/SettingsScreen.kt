@@ -422,7 +422,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit, vm: SettingsVi
                     headlineContent = { Text(tr("Exact time pe reminder", "Exact-time reminders")) },
                     supportingContent = {
                         Text(
-                            if (canExact) tr("On hai. Iske liye alag permission nahi maangni padti.", "On. No separate permission prompt is needed.")
+                            if (canExact) tr("On hai.", "On.")
                             else tr("Band hai, reminder thoda late aa sakta hai", "Off, reminders may come a little late")
                         )
                     },
