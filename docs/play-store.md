@@ -33,14 +33,9 @@ When creating the app, Play Console asks how to sign it. Choose **Use a differen
 
 - **Ads**: No.
 - **App access**: all features are available without login. Sync needs the user's own server; say so.
-- **Data safety**:
-  - Data collected: **none**. Yaad has no developer server. The optional Sync and Share deck list features talk only to a server the user enters.
-  - Data shared: **none**.
-  - Encrypted in transit: yes (HTTPS, when the user's server uses it).
-  - Users can request deletion: data lives on the device; uninstall deletes it.
-  - If unsure, declare "User-generated content (optional, user-initiated)" for Share deck list. Over-declaring is safe; under-declaring is a policy strike.
-- **Content rating**: questionnaire → Reference/Education, no violence or user-to-user communication → expect "Everyone"/"3+".
-- **Target audience**: 13+ or 18+, so the Families policy does not apply.
+- **Data safety** (submitted 2026-11-30): collects **Other user-generated content** only (Share deck list sends titles, keys and summaries to the user's own server). It is optional, used for app functionality, not processed ephemerally, and not shared. All data is encrypted in transit: `usesCleartextTraffic=false` since 1.28. No account creation and no outside login.
+- **Declared 2026-11-30**: privacy policy URL; Ads: no; Sign-in details: nothing restricted; Advertising ID: no; Government apps: no; Financial features: none; Health: none; Target audience: 18 and over.
+- **Content rating**: IARC questionnaire, category "All other app types"; no violence, user-to-user communication or purchases. Expect "Everyone"/"3+".
 - **Permissions declaration**: none needed. `RECORD_AUDIO` is a normal runtime permission. Exact alarms use `SCHEDULE_EXACT_ALARM`.
 
 ## Release path (personal account created after Nov 2023)
