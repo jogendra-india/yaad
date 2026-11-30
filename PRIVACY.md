@@ -2,7 +2,7 @@
 
 _Last updated: 30 November 2026_
 
-Yaad is a spaced-repetition revision app. It works offline and has no account, no ads, no analytics and no crash reporting.
+Yaad is a spaced-repetition revision app published on Google Play by Jogendra Labs (Jogendra Dhaka, India). It works offline and has no account, no ads, no analytics and no crash reporting.
 
 ## What stays on your phone
 
@@ -37,4 +37,4 @@ Yaad is not directed at children under 13.
 
 ## Changes and contact
 
-Changes to this policy will be posted on this page. For questions, open an issue at <https://github.com/jogendra-india/yaad/issues>.
+Changes to this policy will be posted on this page. For privacy questions, email **jogiitr@gmail.com** or open an issue at <https://github.com/jogendra-india/yaad/issues>.
