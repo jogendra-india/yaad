@@ -11,6 +11,17 @@ object Scheduler {
 
     val DEFAULT_INTERVALS = listOf(1, 2, 4, 7, 15, 30, 60)
 
+    /** One-tap repeat schedules offered under every "days" field. */
+    data class Preset(val hinglish: String, val english: String, val days: List<Int>)
+
+    val PRESETS = listOf(
+        Preset("Normal", "Standard", DEFAULT_INTERVALS),
+        Preset("Exam paas hai", "Exam soon", listOf(1, 1, 2, 3, 5, 8, 13)),
+        Preset("Roz 1 hafta", "Daily for a week", listOf(1, 1, 1, 1, 1, 1, 1, 7, 14, 30)),
+        Preset("Lambe time tak", "Long term", listOf(1, 3, 7, 14, 30, 60, 120, 240)),
+        Preset("Har hafte", "Weekly", listOf(7, 7, 7, 7, 7, 7, 7, 7)),
+    )
+
     data class Outcome(val stage: Int, val nextDueDay: Long, val mastered: Boolean)
 
     /** Parses "1, 2,4 7" into [1, 2, 4, 7]. Returns null if empty or any value is not a positive int. */

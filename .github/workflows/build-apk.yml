@@ -30,6 +30,11 @@ jobs:
             echo "YAAD_KEYSTORE=$RUNNER_TEMP/yaad.jks" >> "$GITHUB_ENV"
           fi
 
+      - name: Unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testGithubDebugUnitTest
+
       # github flavor -> APK for GitHub Releases (self-updating).
       # play flavor   -> AAB for the Play Console, signed with the same key.
       - name: Build APK and Play bundle

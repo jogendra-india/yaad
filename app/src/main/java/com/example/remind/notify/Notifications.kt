@@ -57,7 +57,8 @@ object Notifications {
 
         cancelAll(context)
         val manager = NotificationManagerCompat.from(context)
-        due.take(MAX_NOTE_NOTIFICATIONS).forEach { note ->
+        // Random order and pick, so the same notes don't always come first.
+        due.shuffled().take(MAX_NOTE_NOTIFICATIONS).forEach { note ->
             val detail = noteDetail(note)
             @Suppress("MissingPermission") // checked in canPost
             manager.notify(noteNotificationId(note.id), noteNotification(context, note, detail))

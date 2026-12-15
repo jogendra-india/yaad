@@ -107,7 +107,12 @@ import com.example.remind.data.DraftAttachment
 import com.example.remind.data.Note
 import com.example.remind.data.Repository
 import com.example.remind.data.Scheduler
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -143,6 +148,11 @@ class EditNoteViewModel(private val repo: Repository, state: SavedStateHandle) :
                 subject = item.note.subject
                 keywords.addAll(item.note.keywords)
                 intervalsText = Scheduler.formatIntervals(item.note.intervals)
+                baseTitle = title
+                baseSubject = subject
+                baseKeywords = keywords.toList()
+                baseIntervals = intervalsText
+                if (item.note.body.isBlank()) baseBody = ""
                 item.attachments.forEach {
                     existingAttachments[it.id] = it
                     attachments += DraftAttachment(it.fileName, it.type, it.id)
@@ -155,9 +165,25 @@ class EditNoteViewModel(private val repo: Repository, state: SavedStateHandle) :
     val intervalsValid get() = Scheduler.parseIntervals(intervalsText) != null
     var titleError by mutableStateOf(false)
 
-    val hasChanges
-        get() = title.isNotBlank() || body.isNotBlank() || keywords.isNotEmpty() ||
-            attachments.any { it.existingId == null } || removed.isNotEmpty()
+    // What the fields held when editing began; the notes baseline is the editor's own
+    // HTML for the loaded text, so re-encoding alone never counts as a change.
+    private var baseTitle = ""
+    private var baseSubject = ""
+    private var baseKeywords = emptyList<String>()
+    private var baseIntervals = ""
+    private var baseBody: String? = null
+
+    fun markBodyBaseline(html: String) {
+        if (baseBody == null) baseBody = html
+    }
+
+    val hasChanges: Boolean
+        get() {
+            if (attachments.any { it.existingId == null } || removed.isNotEmpty()) return true
+            if (isNew) return title.isNotBlank() || body.isNotBlank() || keywords.isNotEmpty()
+            return title != baseTitle || subject != baseSubject || keywords.toList() != baseKeywords ||
+                intervalsText != baseIntervals || body != (baseBody ?: body)
+        }
 
     fun commitKeywordInput() {
         keywordInput.split(',').map { it.trim() }.filter { it.isNotEmpty() && it !in keywords }.forEach { keywords += it }
@@ -199,8 +225,16 @@ class EditNoteViewModel(private val repo: Repository, state: SavedStateHandle) :
         return "$kind · " + LocalDate.now().format(DateTimeFormatter.ofPattern("d MMM"))
     }
 
+    /** Set by the notes editor: the current text as HTML, read before saving. */
+    var bodyProvider: (() -> String)? = null
+
+    fun flushBody() {
+        bodyProvider?.let { body = it() }
+    }
+
     /** Returns false (and flags the field) when the note is empty or the schedule is invalid. */
     fun save(onDone: (Long) -> Unit): Boolean {
+        flushBody()
         commitKeywordInput()
         titleError = title.isBlank() && body.isBlank() && keywords.isEmpty() && attachments.isEmpty()
         val intervals = Scheduler.parseIntervals(intervalsText)
@@ -316,8 +350,16 @@ fun EditNoteScreen(onBack: () -> Unit, onSaved: (Long) -> Unit, vm: EditNoteView
         }
     }
 
+    // Leaving with changes saves them (testers lost text by going back). Only when the
+    // note can't be saved (empty, or a broken schedule) do we ask before discarding.
     fun tryBack() {
-        if (vm.hasChanges && !vm.saved) confirmDiscard = true else onBack()
+        vm.flushBody()
+        if (!vm.hasChanges || vm.saved) { onBack(); return }
+        val started = vm.save {
+            Toast.makeText(context, tr("Note save ho gaya", "Note saved"), Toast.LENGTH_SHORT).show()
+            onBack()
+        }
+        if (!started) confirmDiscard = true
     }
 
     BackHandler(onBack = ::tryBack)
@@ -450,6 +492,7 @@ fun EditNoteScreen(onBack: () -> Unit, onSaved: (Long) -> Unit, vm: EditNoteView
                 keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
+            IntervalPresetChips(vm.intervalsText, onPick = { vm.intervalsText = it })
 
             androidx.compose.material3.Button(
                 onClick = {
@@ -525,11 +568,29 @@ private fun NotesEditor(vm: EditNoteViewModel) {
     val density = LocalDensity.current.density
 
     LaunchedEffect(Unit) {
-        if (vm.body.isNotBlank()) state.setHtml(RichNotes.toHtml(vm.body))
+        if (vm.body.isNotBlank()) {
+            state.setHtml(RichNotes.toHtml(vm.body))
+            vm.markBodyBaseline(state.toHtml())
+        }
         ready = true
     }
-    LaunchedEffect(state.annotatedString, ready) {
-        if (ready) vm.body = if (state.annotatedString.text.isBlank()) "" else state.toHtml()
+    // Sync to the view model only when the text itself changes, and after a short pause.
+    // Converting to HTML on every cursor move recomposed the screen mid-drag, which made
+    // the cursor handle stutter or jump back while being dragged.
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        snapshotFlow { state.annotatedString.text }
+            .distinctUntilChanged()
+            .collectLatest {
+                delay(250)
+                vm.body = if (it.isBlank()) "" else state.toHtml()
+            }
+    }
+    // Save and back read the editor directly, so a pause-pending change or a
+    // formatting-only change (bold etc.) is never lost.
+    DisposableEffect(ready) {
+        if (ready) vm.bodyProvider = { if (state.annotatedString.text.isBlank()) "" else state.toHtml() }
+        onDispose { vm.bodyProvider = null }
     }
 
     val span = state.currentSpanStyle

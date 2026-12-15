@@ -200,6 +200,7 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item(key = "notifications-off") { NotificationsOffBanner() }
             item(key = "hero") {
                 HeroCard(
                     dueCount = state.due.size,

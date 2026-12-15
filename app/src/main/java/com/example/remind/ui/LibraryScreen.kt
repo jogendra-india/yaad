@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
@@ -86,6 +88,15 @@ sealed interface LibraryFilter {
     data class Deck(val subject: String) : LibraryFilter
 }
 
+/** How the list is ordered. DEFAULT = newest first, or the reading order inside a deck. */
+enum class LibrarySort(val hinglish: String, val english: String) {
+    DEFAULT("Default", "Default"),
+    NEWEST("Naye pehle", "Newest first"),
+    OLDEST("Purane pehle", "Oldest first"),
+    TITLE("Naam (A-Z)", "Title (A-Z)"),
+    DUE("Jo jaldi due hai", "Due soonest"),
+}
+
 data class LibraryState(
     val loaded: Boolean = false,
     val notes: List<NoteWithAttachments> = emptyList(),
@@ -95,6 +106,7 @@ data class LibraryState(
     val filter: LibraryFilter = LibraryFilter.All,
     val query: String = "",
     val today: Long = 0,
+    val sort: LibrarySort = LibrarySort.DEFAULT,
 )
 
 sealed interface ShareState {
@@ -116,6 +128,11 @@ class LibraryViewModel(val repo: Repository, private val app: RemindApp, state: 
     }
     private val filter = MutableStateFlow(initial)
     private val query = MutableStateFlow("")
+    private val sort = MutableStateFlow(LibrarySort.DEFAULT)
+
+    fun setSort(value: LibrarySort) {
+        sort.value = value
+    }
 
     fun setFilter(value: LibraryFilter) {
         filter.value = value
@@ -144,7 +161,7 @@ class LibraryViewModel(val repo: Repository, private val app: RemindApp, state: 
         if (share != ShareState.Sharing) share = ShareState.Idle
     }
 
-    val state = combine(repo.observeAll(), repo.observeDecks(today()), filter, query) { all, decks, f, q ->
+    val state = combine(repo.observeAll(), repo.observeDecks(today()), filter, query, sort) { all, decks, f, q, order ->
         val day = today()
         val terms = q.trim().lowercase()
         val list = all.filter { item ->
@@ -164,9 +181,16 @@ class LibraryViewModel(val repo: Repository, private val app: RemindApp, state: 
             matchesFilter && matchesQuery
         }.let { found ->
             // Inside a deck, the sender's reading order (then oldest first).
-            if (f is LibraryFilter.Deck) found.sortedWith(compareBy<NoteWithAttachments>({ it.note.position ?: Int.MAX_VALUE }, { it.note.createdAt })) else found
+            when (order) {
+                LibrarySort.DEFAULT ->
+                    if (f is LibraryFilter.Deck) found.sortedWith(compareBy<NoteWithAttachments>({ it.note.position ?: Int.MAX_VALUE }, { it.note.createdAt })) else found
+                LibrarySort.NEWEST -> found.sortedByDescending { it.note.createdAt }
+                LibrarySort.OLDEST -> found.sortedBy { it.note.createdAt }
+                LibrarySort.TITLE -> found.sortedBy { it.note.title.lowercase() }
+                LibrarySort.DUE -> found.sortedWith(compareBy<NoteWithAttachments>({ it.note.mastered }, { it.note.nextDueDay }))
+            }
         }
-        LibraryState(true, list, decks.map { it.subject }, decks.associate { it.subject to it.fresh }, f, q, day)
+        LibraryState(true, list, decks.map { it.subject }, decks.associate { it.subject to it.fresh }, f, q, day, order)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState(filter = initial))
 
     companion object {
@@ -201,6 +225,7 @@ fun LibraryScreen(
     }
     val canPractice = (filter is LibraryFilter.Deck || filter == LibraryFilter.Starred) && state.notes.isNotEmpty()
     var menu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -210,6 +235,20 @@ fun LibraryScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
+                    Box {
+                        IconButton(onClick = { sortMenu = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = tr("Sort", "Sort"))
+                        }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            LibrarySort.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(tr(option.hinglish, option.english)) },
+                                    trailingIcon = { if (state.sort == option) Icon(Icons.Default.Check, null) },
+                                    onClick = { sortMenu = false; vm.setSort(option) },
+                                )
+                            }
+                        }
+                    }
                     if (filter is LibraryFilter.Deck) {
                         val fresh = state.fresh[filter.subject] ?: 0
                         if (fresh > 0) {
