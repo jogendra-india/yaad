@@ -421,9 +421,14 @@ fun SpeakButton(modifier: Modifier = Modifier, text: suspend () -> String) {
     }
 }
 
-private const val SAMPLE =
-    "Agent matlab LLM, tools aur ek loop. Asli farak ye hai ki agla step kaun decide karta hai. " +
-        "In a workflow, code decides; in an agent, the model decides."
+/** Voice sample, in the app's language (read at call time so it follows the setting). */
+private val SAMPLE: String
+    get() = tr(
+        "Agent matlab LLM, tools aur ek loop. Asli farak ye hai ki agla step kaun decide karta hai. " +
+            "In a workflow, code decides; in an agent, the model decides.",
+        "An agent is an LLM, tools and a loop. The real difference is who decides the next step. " +
+            "In a workflow, code decides; in an agent, the model decides.",
+    )
 
 /** Settings: which voice reads notes aloud, how fast, and a sample to hear the choice. */
 @OptIn(ExperimentalMaterial3Api::class)

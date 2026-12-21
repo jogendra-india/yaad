@@ -319,7 +319,7 @@ fun EditNoteScreen(onBack: () -> Unit, onSaved: (Long) -> Unit, vm: EditNoteView
                 if (name != null) {
                     vm.addAttachment(name, if (isVideo) AttachmentType.VIDEO else AttachmentType.PHOTO)
                 } else {
-                    Toast.makeText(context, "File import nahi hui", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("File import nahi hui", "Couldn't import the file"), Toast.LENGTH_SHORT).show()
                 }
             }
         }

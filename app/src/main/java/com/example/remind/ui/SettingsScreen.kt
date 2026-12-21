@@ -634,7 +634,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit, vm: SettingsVi
     pendingImport?.let { uri ->
         AlertDialog(
             onDismissRequest = { pendingImport = null },
-            title = { Text("Backup import karein?") },
+            title = { Text(tr("Backup import karein?", "Import this backup?")) },
             text = { Text(tr("Is phone pe abhi jo bhi notes hain, wo hata ke backup wale aa jayenge.", "All notes on this phone will be replaced by the ones in the backup.")) },
             confirmButton = {
                 TextButton(onClick = {

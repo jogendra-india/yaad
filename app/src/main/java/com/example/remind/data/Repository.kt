@@ -473,10 +473,10 @@ class Repository(
             ),
             Triple(
                 "What do the three rating buttons mean?",
-                listOf("Bhool gaya", "Thoda", "Yaad tha"),
-                "<ul><li><b>Bhool gaya</b> (forgot): the note starts its schedule again.</li>" +
-                    "<li><b>Thoda</b> (partly): the same gap repeats.</li>" +
-                    "<li><b>Yaad tha</b> (remembered): the note moves on to the next, longer gap.</li></ul>" +
+                listOf("Forgot", "Partly", "Remembered"),
+                "<ul><li><b>Forgot</b> (Bhool gaya): the note starts its schedule again.</li>" +
+                    "<li><b>Partly</b> (Thoda): the same gap repeats.</li>" +
+                    "<li><b>Remembered</b> (Yaad tha): the note moves on to the next, longer gap.</li></ul>" +
                     "<p>Each button shows when the note will come back.</p>",
             ),
             Triple(

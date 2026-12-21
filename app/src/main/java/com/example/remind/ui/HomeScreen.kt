@@ -280,7 +280,7 @@ fun HomeScreen(
             }
 
             if (state.due.isNotEmpty()) {
-                item(key = "due-header") { SectionHeader("Aaj revise karo (${state.due.size})") }
+                item(key = "due-header") { SectionHeader(tr("Aaj revise karo (${state.due.size})", "Revise today (${state.due.size})")) }
                 items(state.due, key = { "due-" + it.note.id }) { item ->
                     NoteCard(item, state.today, vm.repo.store, onClick = { onOpenNote(item.note.id) }, modifier = Modifier.animateItem())
                 }
