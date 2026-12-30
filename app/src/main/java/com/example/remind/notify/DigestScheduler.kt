@@ -24,12 +24,14 @@ object DigestScheduler {
     const val ACTION_SNOOZE = "com.example.remind.SNOOZE"
     const val ACTION_SNOOZE_FIRE = "com.example.remind.SNOOZE_FIRE"
     const val ACTION_RATE = "com.example.remind.RATE"
+    const val ACTION_EXPIRE = "com.example.remind.EXPIRE"
     const val EXTRA_DIGEST_ID = "digest_id"
     const val EXTRA_NOTE_ID = "note_id"
     const val EXTRA_RESULT = "result"
 
     private const val SNOOZE_REQUEST_CODE = 1_000_000
     private const val RANDOM_REQUEST_CODE = 1_000_001
+    private const val EXPIRE_REQUEST_CODE = 1_000_002
     const val SNOOZE_MINUTES = 60L
 
     /** Random-mode settings. Minutes are minutes of the day (0..1439). */
@@ -69,6 +71,18 @@ object DigestScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         alarms.setExactCompat(System.currentTimeMillis() + SNOOZE_MINUTES * 60_000, pending)
+    }
+
+    /** Wakes the app when the next temporary note runs out; null cancels. A few minutes late is fine. */
+    fun scheduleExpiry(context: Context, at: Long?) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val intent = Intent(context, DigestReceiver::class.java).setAction(ACTION_EXPIRE)
+        val pending = PendingIntent.getBroadcast(
+            context, EXPIRE_REQUEST_CODE, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        alarms.cancel(pending)
+        if (at != null) alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
     }
 
     /** Next moment at hour:minute strictly after [now]. */

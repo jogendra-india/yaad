@@ -34,6 +34,7 @@ class RemindApp : Application(), ImageLoaderFactory {
         appScope.launch {
             repository.seedIfNeeded()
             repository.rescheduleDigests()
+            repository.deleteExpired()
         }
     }
 

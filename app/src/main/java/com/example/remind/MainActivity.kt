@@ -54,6 +54,7 @@ import com.example.remind.ui.RemindTheme
 import com.example.remind.ui.ReviewScreen
 import com.example.remind.ui.SettingsScreen
 import com.example.remind.ui.isAppInDarkTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -92,6 +93,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Opening the app clears every Yaad notification from the bar.
         NotificationManagerCompat.from(this).cancelAll()
+        // The process may have stayed alive past a temporary note's time.
+        val app = application as RemindApp
+        app.appScope.launch { app.repository.deleteExpired() }
     }
 
     override fun onNewIntent(intent: Intent) {

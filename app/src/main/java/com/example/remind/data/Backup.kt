@@ -122,6 +122,8 @@ class Backup(private val context: Context, private val repo: Repository) {
             if (values.isNotEmpty() && values.all { it > 0 }) repo.defaultIntervals = values
         }
         repo.rescheduleDigests()
+        // A backup can hold temporary notes that have run out since.
+        repo.deleteExpired()
         return notes.size
     }
 
@@ -147,6 +149,7 @@ class Backup(private val context: Context, private val repo: Repository) {
         put("related", JSONArray(related))
         put("stability", stability ?: JSONObject.NULL)
         put("difficulty", difficulty ?: JSONObject.NULL)
+        put("expiresAt", expiresAt ?: JSONObject.NULL)
     }
 
     private fun noteFromJson(o: JSONObject): Note {
@@ -173,6 +176,7 @@ class Backup(private val context: Context, private val repo: Repository) {
             related = (0 until related.length()).map { related.getString(it) },
             stability = if (o.isNull("stability")) null else o.getDouble("stability"),
             difficulty = if (o.isNull("difficulty")) null else o.getDouble("difficulty"),
+            expiresAt = if (o.isNull("expiresAt")) null else o.getLong("expiresAt"),
         )
     }
 

@@ -35,6 +35,7 @@ class DigestReceiver : BroadcastReceiver() {
                         Notifications.showDue(context, repo)
                         repo.rescheduleDigests()
                     }
+                    DigestScheduler.ACTION_EXPIRE -> repo.deleteExpired()
                     DigestScheduler.ACTION_SNOOZE -> {
                         Notifications.cancelAll(context)
                         DigestScheduler.scheduleSnooze(context)
@@ -69,6 +70,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 repo.rescheduleDigests()
+                repo.deleteExpired()
             } finally {
                 pending.finish()
             }

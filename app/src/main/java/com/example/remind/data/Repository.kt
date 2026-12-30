@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.example.remind.Lang
 import com.example.remind.notify.DigestScheduler
+import com.example.remind.notify.Notifications
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +37,8 @@ data class SyncedNote(
     val position: Int?,
     val related: List<String>,
     val attachments: List<DraftAttachment>,
+    /** Set on temporary notes only, see [Note.expiresAt]. */
+    val expiresAt: Long? = null,
 )
 
 enum class SyncSave { ADDED, UPDATED, ALREADY_HAD }
@@ -132,9 +135,17 @@ class Repository(
         if (trimmed.isNotEmpty()) db.decks().insert(Deck(trimmed))
     }
 
-    /** Adds a file that is already in the store to a note (e.g. a recorded practice answer). */
+    /**
+     * Adds a file that is already in the store to a note (e.g. a recorded practice answer).
+     * A temporary note can run out while it is on screen; the file then goes too.
+     */
     suspend fun addAttachment(noteId: Long, fileName: String, type: AttachmentType) {
-        db.attachments().insert(Attachment(noteId = noteId, fileName = fileName, type = type))
+        val added = db.withTransaction {
+            val exists = db.notes().get(noteId) != null
+            if (exists) db.attachments().insert(Attachment(noteId = noteId, fileName = fileName, type = type))
+            exists
+        }
+        if (!added) store.delete(fileName)
     }
     suspend fun starredIds() = db.notes().starredIds()
     suspend fun setStarred(id: Long, starred: Boolean) = db.notes().setStarred(id, starred)
@@ -178,6 +189,8 @@ class Repository(
         removed: List<Attachment>,
     ): Long {
         val noteId = db.withTransaction {
+            // A temporary note that ran out while it was being edited stays deleted.
+            if (existing != null && db.notes().get(existing.id) == null) return@withTransaction null
             val id = if (existing == null) {
                 db.notes().insert(
                     Note(
@@ -208,6 +221,10 @@ class Repository(
                 db.attachments().insert(Attachment(noteId = id, fileName = it.fileName, type = it.type))
             }
             id
+        }
+        if (noteId == null) {
+            attachments.filter { it.existingId == null }.forEach { store.delete(it.fileName) }
+            return existing!!.id
         }
         removed.forEach { store.delete(it.fileName) }
         return noteId
@@ -249,6 +266,7 @@ class Repository(
                             related = entry.related,
                             remoteId = entry.remoteId,
                             noteKey = entry.noteKey,
+                            expiresAt = Expiry.afterUpdate(existing.expiresAt, entry.expiresAt),
                         )
                     )
                     // Voice recordings are the user's own (e.g. saved practice answers): keep them.
@@ -272,6 +290,7 @@ class Repository(
                             related = entry.related,
                             // Notes sent in a reading order wait in the deck's walkthrough first.
                             introduced = entry.position == null,
+                            expiresAt = entry.expiresAt,
                         )
                     )
                 }
@@ -318,11 +337,11 @@ class Repository(
     }
 
     suspend fun review(noteId: Long, result: ReviewResult) {
-        val note = db.notes().get(noteId)?.note ?: return
         val day = today()
-        val outcome = outcomeFor(note, result, day)
         val now = System.currentTimeMillis()
         db.withTransaction {
+            val note = db.notes().get(noteId)?.note ?: return@withTransaction
+            val outcome = outcomeFor(note, result, day)
             db.notes().update(
                 note.copy(
                     stage = outcome.stage,
@@ -357,6 +376,23 @@ class Repository(
     suspend fun delete(item: NoteWithAttachments) {
         db.notes().delete(item.note)
         item.attachments.forEach { store.delete(it.fileName) }
+    }
+
+    /**
+     * Deletes the temporary notes whose time is up, with their files and notifications, and sets
+     * the alarm for the next one. Works offline. Called when the app starts or comes to the front,
+     * on that alarm, before reminders, and after a sync, an import, a reboot or a clock change, so
+     * a missed alarm only delays the delete until the next of these.
+     */
+    suspend fun deleteExpired(now: Long = System.currentTimeMillis()) {
+        val expired = db.withTransaction {
+            db.notes().expired(now).onEach { db.notes().delete(it.note) }
+        }
+        expired.forEach { item ->
+            item.attachments.forEach { store.delete(it.fileName) }
+            Notifications.cancelNote(context, item.note.id)
+        }
+        DigestScheduler.scheduleExpiry(context, db.notes().nextExpiry())
     }
 
     // Digests

@@ -47,6 +47,11 @@ data class Note(
     /** FSRS memory state, set once the note is reviewed with the smart schedule on. */
     val stability: Double? = null,
     val difficulty: Double? = null,
+    /**
+     * When a temporary note deletes itself (epoch millis), as set by the server it came from.
+     * Null on every other note, and a note with null here is never deleted by the app.
+     */
+    val expiresAt: Long? = null,
 )
 
 /**

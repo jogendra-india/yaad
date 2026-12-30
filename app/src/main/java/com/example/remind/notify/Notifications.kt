@@ -52,6 +52,7 @@ object Notifications {
      */
     suspend fun showDue(context: Context, repo: Repository, force: Boolean = false) {
         if (!canPost(context)) return
+        repo.deleteExpired()
         val due = repo.dueNotes()
         if (due.isEmpty() && !force) return
 

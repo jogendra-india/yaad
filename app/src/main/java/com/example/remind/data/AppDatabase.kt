@@ -112,6 +112,15 @@ interface NoteDao {
     @Delete
     suspend fun delete(note: Note)
 
+    /** Temporary notes whose time is up. Notes without an expiry never match. */
+    @Transaction
+    @Query("SELECT * FROM notes WHERE expiresAt IS NOT NULL AND expiresAt <= :now")
+    suspend fun expired(now: Long): List<NoteWithAttachments>
+
+    /** When the next temporary note runs out; null when there is none. */
+    @Query("SELECT MIN(expiresAt) FROM notes")
+    suspend fun nextExpiry(): Long?
+
     @Query("DELETE FROM notes")
     suspend fun deleteAll()
 }
@@ -242,9 +251,16 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/** v5: when a temporary note deletes itself. Notes already on the phone get null: never. */
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `notes` ADD COLUMN `expiresAt` INTEGER")
+    }
+}
+
 @Database(
     entities = [Note::class, Attachment::class, ReviewLog::class, Digest::class, NotificationLog::class, Deck::class],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -259,7 +275,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "remind.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

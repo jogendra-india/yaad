@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import com.example.remind.RemindApp
 import com.example.remind.data.AttachmentType
 import com.example.remind.data.DraftAttachment
+import com.example.remind.data.Expiry
 import com.example.remind.data.SyncSave
 import com.example.remind.data.SyncedNote
 import com.example.remind.tr
@@ -139,7 +140,10 @@ object InboxSync {
         }
         state = SyncState.Running(0, 0)
         job = scope.launch {
-            state = runCatching { sync(app, config) }.fold(
+            val outcome = runCatching { sync(app, config) }
+            // Also after a failed sync: some notes may have been saved before it stopped.
+            runCatching { app.repository.deleteExpired() }
+            state = outcome.fold(
                 onSuccess = { result ->
                     val now = System.currentTimeMillis()
                     prefs(app).edit().putLong(KEY_LAST_SYNC, now).apply()
@@ -191,6 +195,8 @@ object InboxSync {
         val key: String?,
         val position: Int?,
         val related: List<String>,
+        /** Temporary entries only: when the note deletes itself. */
+        val expiresAt: Long?,
     )
 
     private suspend fun sync(app: RemindApp, config: SyncConfig): SyncResult {
@@ -227,6 +233,7 @@ object InboxSync {
                         position = entry.position,
                         related = entry.related,
                         attachments = files,
+                        expiresAt = entry.expiresAt,
                     )
                 )
                 when (result) {
@@ -280,10 +287,11 @@ object InboxSync {
                 val a = attachments.getJSONObject(it)
                 RemoteAttachment(a.getString("id"), a.getString("kind"), a.optString("extension"), a.optString("name"))
             },
-            // Older servers send none of these three.
+            // Older servers send none of these.
             key = o.optString("key").trim().ifEmpty { null },
             position = if (o.isNull("position")) null else o.optInt("position", -1).takeIf { it >= 0 },
             related = (0 until related.length()).map { related.getString(it).trim() }.filter { it.isNotEmpty() },
+            expiresAt = if (o.isNull("expires_at")) null else Expiry.parse(o.optString("expires_at")),
         )
     }
 

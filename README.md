@@ -52,6 +52,8 @@ The server API is a handful of endpoints, all authenticated with the `X-Yaad-Key
 
 An entry may also carry `key` (a stable id: re-sending the same key updates the note on the phone and keeps its schedule), `position` (reading order for the walkthrough) and `related` (keys of other notes).
 
+An entry with `expires_at` (ISO 8601 with an offset) is temporary: at that time the note deletes itself from the phone too, files included, with no internet needed. If the phone is off or the alarm is missed, it goes the next time the app starts. Every other note stays until you delete it.
+
 ## Tech
 
 Kotlin, Jetpack Compose (Material 3), Navigation Compose, Room, AlarmManager (inexact, doze-friendly), Coil (images and video frames), PdfRenderer (PDF pages), [marked](https://github.com/markedjs/marked) (MIT, bundled in `app/src/main/assets/viewer/`) for Markdown in an offline WebView. Atkinson Hyperlegible Next fonts are under the SIL Open Font License (`app/src/main/assets/viewer/OFL-AtkinsonHyperlegibleNext.txt`). Min SDK 26, target SDK 35.
